@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shortify — long video in, highlights out</title>
+  <meta name="description" content="Turn a long recording or a video link into vertical clips with captions, in the browser.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23141619'/><rect x='11' y='7' width='10' height='18' rx='3' fill='%23ffb454'/></svg>">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">
+      <span class="mark" aria-hidden="true"></span>
+      shortify
+    </a>
+    <p class="engine" id="engine" aria-live="polite">checking the engine…</p>
+  </header>
+
+  <main>
+    <section class="panel submit">
+      <h1>Long video in. <span class="accent">Highlights out.</span></h1>
+      <p class="lede">
+        Drop a recording or paste a link. Shortify finds the moments worth
+        watching, cuts them and renders them as vertical clips.
+      </p>
+
+      <form id="form" novalidate>
+        <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose a video file">
+          <input type="file" id="file" accept="video/*,.mkv,.ts" hidden>
+          <span class="drop-icon" aria-hidden="true">＋</span>
+          <span id="drop-label">Drop a video, or click to choose</span>
+        </div>
+
+        <div class="divider"><span>or a link</span></div>
+
+        <label class="field">
+          <span class="field-label">Video URL</span>
+          <input id="url" type="url" inputmode="url" autocomplete="off"
+                 placeholder="https://www.youtube.com/watch?v=…">
+        </label>
+
+        <div class="actions">
+          <button type="submit" class="primary" id="submit">Clip it</button>
+          <span class="hint" id="limits"></span>
+        </div>
+      </form>
+
+      <p class="error" id="error" role="alert" hidden></p>
+    </section>
+
+    <section aria-labelledby="jobs-title">
+      <h2 class="section-title" id="jobs-title">Jobs</h2>
+      <div id="jobs" class="jobs">
+        <p class="empty" id="empty">Nothing yet. The first clip takes a moment.</p>
+      </div>
+    </section>
+  </main>
+
+  <template id="job-template">
+    <article class="job">
+      <header class="job-head">
+        <div class="job-id">
+          <h3 class="job-name"></h3>
+          <p class="job-time"></p>
+        </div>
+        <div class="job-state">
+          <span class="badge"></span>
+          <button class="quiet cancel" type="button">Cancel</button>
+          <button class="quiet remove" type="button">Remove</button>
+        </div>
+      </header>
+
+      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+        <span class="bar-fill"></span>
+      </div>
+      <p class="job-stage"></p>
+      <p class="job-error" hidden></p>
+
+      <div class="clips"></div>
+
+      <details class="log">
+        <summary>Log</summary>
+        <ol class="log-lines"></ol>
+      </details>
+    </article>
+  </template>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>
