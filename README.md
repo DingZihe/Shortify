@@ -1,41 +1,161 @@
 # Shortify
 
-Long videos in, vertical highlights out.
+**Long videos in, vertical highlights out.**
 
 Shortify takes a recording or a video link, finds the moments worth watching,
-cuts them, and renders them as 9:16 clips with captions burned in.
+cuts them, and renders them as 9:16 clips with captions burned in. It runs
+locally, needs no database, and does the video work with ffmpeg.
 
 ```
  source ──▶ probe ──▶ transcribe ──▶ select ──▶ render ──▶ clips
-                          │            │
-                          │            └─ transcript windows, or audio
-                          └─ word/segment timings     energy when silent
+                        │             │
+                        │             ├─ transcript windows, scored locally
+                        │             └─ loudness, when there is no speech
+                        └─ optional: faster-whisper / openai-whisper
 ```
 
-## Status
+## What it does
 
-Early. The pipeline, the HTTP API and a small web interface are in place.
+- Cuts the best few moments out of a talk, podcast, stream or tutorial (5 by default)
+- Frames them 9:16 with blurred backdrop, centre crop or letterbox
+- Burns captions from the transcript, and keeps the SRT next to the clip
+- Ranks by what actually makes a short work: questions, second person, numbers,
+  curiosity, speech density, length — no API key required
+- Falls back to loudness for footage with no usable speech (music, game capture)
+- Optionally asks any OpenAI-compatible model to re-rank the shortlist and
+  write the titles
+- Serves a small web interface and a JSON API from the same process
 
-## Requirements
+## Quick start
 
-- Python 3.10+
-- `ffmpeg` and `ffprobe` on `PATH` (or `SHORTIFY_FFMPEG` / `SHORTIFY_FFPROBE`)
-
-## Run
+### Docker
 
 ```bash
-pip install -e ".[dev]"
-python -m shortify
-# open http://localhost:8000
+docker compose up --build
+# http://localhost:8000
 ```
 
-Configuration lives in the environment; see `.env.example` for the full list.
+Transcription is off in the default image. To include faster-whisper:
+
+```bash
+WITH_TRANSCRIBE=1 docker compose up --build
+```
+
+### Local
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+python -m shortify            # http://127.0.0.1:8000
+```
+
+`ffmpeg` must be on `PATH` (or set `SHORTIFY_FFMPEG`). `ffprobe` is optional: the
+probe reads ffmpeg's own banner when it is absent. If neither is installed but
+`imageio-ffmpeg` is, its bundled binary is used.
+
+### Transcription (optional)
+
+```bash
+pip install -e ".[transcribe]"   # faster-whisper
+pip install -e ".[download]"     # yt-dlp, to accept links
+```
+
+With no recogniser installed Shortify still works: it ranks the audio instead
+and the clips come back without captions.
+
+## API
+
+The same endpoints the interface uses. Interactive docs at `/docs`.
+
+```bash
+# from a file
+curl -F file=@talk.mp4 http://localhost:8000/api/jobs
+
+# from a link (needs the download extra)
+curl -F url=https://www.youtube.com/watch?v=… http://localhost:8000/api/jobs
+
+# poll
+curl http://localhost:8000/api/jobs/<job_id>
+
+# list, download, cancel
+curl http://localhost:8000/api/jobs
+curl -OJ "http://localhost:8000/api/jobs/<job_id>/clips/1?download=1"
+curl -X DELETE http://localhost:8000/api/jobs/<job_id>
+```
+
+A job document looks like this while it runs:
+
+```json
+{
+  "id": "7f6c…",
+  "status": "running",
+  "stage": "rendering",
+  "progress": 0.62,
+  "info": { "duration": 612.4, "width": 1920, "height": 1080, "has_audio": true },
+  "clips": [
+    { "index": 1, "filename": "clip_01.mp4", "title": "The one thing nobody tells you",
+      "start": 128.4, "end": 171.9, "score": 78.5, "subtitles": "clip_01.srt" }
+  ],
+  "log": ["…"]
+}
+```
+
+## Configuration
+
+Everything is read from the environment once at start-up. `.env.example` has the
+full list with comments.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `SHORTIFY_DATA_DIR` | `data` | Where the job folders live |
+| `SHORTIFY_WORKERS` | `1` | Jobs rendered at the same time |
+| `SHORTIFY_MAX_UPLOAD_MB` | `2048` | Upload and download ceiling |
+| `SHORTIFY_CLIPS_PER_JOB` | `5` | Most clips one video may return |
+| `SHORTIFY_CLIP_MIN_SECONDS` | `15` | Shortest accepted clip |
+| `SHORTIFY_CLIP_MAX_SECONDS` | `60` | Longest accepted clip |
+| `SHORTIFY_RENDER_MODE` | `blur` | `blur`, `crop` or `pad` |
+| `SHORTIFY_SUBTITLES` | `1` | Burn captions when a transcript exists |
+| `SHORTIFY_TRANSCRIBE_MODEL` | *(auto)* | whisper model name, e.g. `small` |
+| `SHORTIFY_LLM_BASE_URL` | *(empty)* | e.g. `http://localhost:11434/v1` |
+| `SHORTIFY_LLM_MODEL` | *(empty)* | model name on that endpoint |
+| `SHORTIFY_FFMPEG` / `SHORTIFY_FFPROBE` | *(PATH)* | Binary overrides |
+
+## How it works
+
+See [docs/how-it-works.md](docs/how-it-works.md) for the reasoning behind the
+window size, the score, the vertical compositions and the subtitle fallback.
+
+```
+shortify/
+  api.py          HTTP routes, upload streaming, the static interface
+  pipeline.py     probe → transcribe → select → render, with progress on disk
+  store.py        one folder per job, one JSON document as its state
+  transcribe.py   faster-whisper / openai-whisper, imported lazily
+  sources.py      link fetching, with the address check in front of it
+  media/          ffmpeg discovery, probing, cutting, 9:16, subtitles
+  select/         windows, scoring, shortlist, loudness fallback, optional model
+  web/            index.html, styles.css, app.js — no build step
+```
+
+## Limits and notes
+
+- One process runs both the API and the jobs. `SHORTIFY_WORKERS` above the
+  number of cores you are willing to give ffmpeg will not make it faster.
+- Jobs are folders under `SHORTIFY_DATA_DIR`; nothing prunes them yet.
+- A link is fetched with `yt-dlp` and only after its host resolves to public
+  addresses. There is no cookie support, so a video that needs a sign-in will
+  fail with the downloader's message.
+- The vertical layout does not track faces: `blur` keeps the whole frame and
+  `crop` cuts the sides evenly. Face tracking is the obvious next step.
 
 ## Test
 
 ```bash
 pytest
 ```
+
+The pipeline test renders a real six-second clip and is skipped when ffmpeg is
+not installed.
 
 ## Licence
 
