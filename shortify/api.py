@@ -1,0 +1,238 @@
+"""The HTTP surface: submit a job, poll it, fetch its clips.
+
+The API owns no state of its own beyond the worker pool: everything a request
+answers comes from the job document on disk, which is what makes a restart a
+non-event for anyone who is polling.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import shutil
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import __version__
+from .pipeline import Pipeline
+from .settings import Settings
+from .sources import SourceError, check_url
+from .store import JobRecord, JobStore
+from .transcribe import available as transcriber
+
+ALLOWED_SUFFIXES = {
+    ".mp4", ".m4v", ".mov", ".mkv", ".webm",
+    ".avi", ".mpeg", ".mpg", ".ts", ".flv", ".wmv",
+}
+CHUNK = 1 << 20
+
+
+def _display_name(raw: str | None) -> str:
+    name = Path((raw or "").replace("\\", "/")).name.strip()
+    name = "".join(character for character in name if character.isprintable())
+    return name[:180] or "source"
+
+
+def _public(job: JobRecord, *, full: bool = False) -> dict:
+    payload = asdict(job)
+    if not full:
+        payload.pop("log", None)
+    return payload
+
+
+def create_app(
+    settings: Settings | None = None,
+    runner: Callable[[str], None] | None = None,
+) -> FastAPI:
+    settings = settings or Settings.from_env()
+    store = JobStore(settings.jobs_dir)
+    pipeline = Pipeline(settings, store)
+    work = runner or pipeline.run
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        settings.ensure_dirs()
+        store.recover()
+        executor = ThreadPoolExecutor(
+            max_workers=settings.workers, thread_name_prefix="shortify"
+        )
+        app.state.executor = executor
+        try:
+            yield
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
+
+    app = FastAPI(
+        title="Shortify",
+        version=__version__,
+        description="Long videos in, vertical highlights out.",
+        lifespan=lifespan,
+    )
+    app.state.settings = settings
+    app.state.store = store
+    app.state.pipeline = pipeline
+
+    # -- meta --------------------------------------------------------------
+
+    @app.get("/api/health")
+    async def health():
+        return {"ok": True, "version": __version__}
+
+    @app.get("/api/config")
+    async def config():
+        return {
+            "max_upload_mb": settings.max_upload_mb,
+            "clip_min_seconds": settings.clip_min_seconds,
+            "clip_max_seconds": settings.clip_max_seconds,
+            "clips_per_job": settings.clips_per_job,
+            "render_mode": settings.render_mode,
+            "subtitles": settings.subtitles,
+            "transcriber": transcriber(),
+            "link_downloads": True,
+        }
+
+    # -- jobs --------------------------------------------------------------
+
+    @app.post("/api/jobs", status_code=201)
+    async def submit(
+        file: UploadFile | None = File(default=None),
+        url: str | None = Form(default=None),
+    ):
+        if file is None and not (url or "").strip():
+            raise HTTPException(400, "Send a file or a link.")
+        if file is not None and (url or "").strip():
+            raise HTTPException(400, "Send a file or a link, not both.")
+
+        if file is not None:
+            name = _display_name(file.filename)
+            suffix = Path(name).suffix.lower()
+            if suffix not in ALLOWED_SUFFIXES:
+                raise HTTPException(
+                    415,
+                    "Unsupported file type. Send one of: "
+                    + ", ".join(sorted(ALLOWED_SUFFIXES)),
+                )
+            job = store.create(source=name)
+            destination = store.dir(job.id) / f"source{suffix}"
+            try:
+                written = await _save_upload(file, destination, settings.max_upload_mb)
+                if written == 0:
+                    raise HTTPException(400, "The file is empty.")
+            except Exception:
+                store.delete(job.id)
+                raise
+            store.update(job.id, source_path=destination.name)
+            store.note(job.id, f"uploaded {name} ({written / (1 << 20):.1f} MB)")
+        else:
+            try:
+                link = await asyncio.to_thread(check_url, str(url))
+            except SourceError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            job = store.create(source_url=link)
+            store.note(job.id, "queued from a link")
+
+        app.state.executor.submit(work, job.id)
+        return _public(store.get(job.id) or job, full=True)
+
+    @app.get("/api/jobs")
+    async def list_jobs(limit: int = 30):
+        limit = max(1, min(200, limit))
+        return {"jobs": [_public(job) for job in store.list_jobs(limit=limit)]}
+
+    @app.get("/api/jobs/{job_id}")
+    async def get_job(job_id: str):
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Job not found")
+        return _public(job, full=True)
+
+    @app.delete("/api/jobs/{job_id}", status_code=202)
+    async def delete_job(job_id: str):
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Job not found")
+        if job.status in {"queued", "running"}:
+            store.update(job_id, status="cancelled", stage="cancelled")
+            store.note(job_id, "cancelled by the user")
+            return JSONResponse({"cancelled": True, "job_id": job_id}, status_code=202)
+        store.delete(job_id)
+        return JSONResponse({"deleted": True, "job_id": job_id}, status_code=202)
+
+    # -- files -------------------------------------------------------------
+
+    @app.get("/api/jobs/{job_id}/clips/{index}")
+    async def get_clip(job_id: str, index: int, download: int = 0):
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Job not found")
+        clip = next((c for c in job.clips if c.index == index), None)
+        if clip is None:
+            raise HTTPException(404, "Clip not found")
+        path = store.file(job_id, clip.filename)
+        if path is None or not path.exists():
+            raise HTTPException(404, "Clip file is gone")
+        kind = "attachment" if download else "inline"
+        return FileResponse(
+            path,
+            media_type="video/mp4",
+            headers={
+                "Content-Disposition": f'{kind}; filename="{path.name}"',
+                "Cache-Control": "private, max-age=3600",
+            },
+        )
+
+    @app.get("/api/jobs/{job_id}/clips/{index}/subtitles")
+    async def get_subtitles(job_id: str, index: int):
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Job not found")
+        clip = next((c for c in job.clips if c.index == index), None)
+        if clip is None or not clip.subtitles:
+            raise HTTPException(404, "No subtitles for this clip")
+        path = store.file(job_id, clip.subtitles)
+        if path is None or not path.exists():
+            raise HTTPException(404, "Subtitle file is gone")
+        return FileResponse(
+            path,
+            media_type="application/x-subrip",
+            headers={"Content-Disposition": f'inline; filename="{path.name}"'},
+        )
+
+    # The built interface, if this checkout has one. Mounted last so it never
+    # shadows an API route.
+    interface = Path(__file__).parent / "web"
+    if interface.is_dir():
+        app.mount("/", StaticFiles(directory=interface, html=True), name="interface")
+
+    return app
+
+
+async def _save_upload(file: UploadFile, destination: Path, max_mb: int) -> int:
+    limit = max_mb * 1024 * 1024
+    written = 0
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with destination.open("wb") as handle:
+            while True:
+                chunk = await file.read(CHUNK)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > limit:
+                    handle.close()
+                    destination.unlink(missing_ok=True)
+                    raise HTTPException(413, f"Larger than the {max_mb} MB limit.")
+                handle.write(chunk)
+    except Exception:
+        shutil.rmtree(destination.parent, ignore_errors=True)
+        raise
+    return written
+
+
+app = create_app()
