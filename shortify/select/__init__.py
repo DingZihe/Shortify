@@ -1,6 +1,7 @@
 """Moment selection: transcript windows, a local score, and the shortlist."""
 
 from .energy import levels, pick_peaks, windows_from_audio
+from .llm import LlmError, Suggestion, rerank
 from .picker import fit, overlap_ratio, pick, short_title
 from .scoring import score, score_window
 from .types import Pick, Segment, Window
@@ -13,6 +14,9 @@ __all__ = [
     "build_windows",
     "fit",
     "levels",
+    "LlmError",
+    "rerank",
+    "Suggestion",
     "overlap_ratio",
     "pick",
     "pick_peaks",
