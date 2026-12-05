@@ -1,0 +1,24 @@
+services:
+  shortify:
+    build:
+      context: .
+      args:
+        WITH_TRANSCRIBE: ${WITH_TRANSCRIBE:-0}
+    image: shortify:latest
+    ports:
+      - "8000:8000"
+    environment:
+      # Two jobs at once is a sensible default on a laptop or a small VM;
+      # ffmpeg will happily use every core it is given.
+      SHORTIFY_WORKERS: ${SHORTIFY_WORKERS:-2}
+      # Empty means auto: faster-whisper if the image has it, otherwise the
+      # selector ranks the audio. Build with WITH_TRANSCRIBE=1 to include it.
+      SHORTIFY_TRANSCRIBE_MODEL: ${SHORTIFY_TRANSCRIBE_MODEL:-}
+      SHORTIFY_RENDER_MODE: ${SHORTIFY_RENDER_MODE:-blur}
+      SHORTIFY_CLIPS_PER_JOB: ${SHORTIFY_CLIPS_PER_JOB:-5}
+    volumes:
+      - shortify-data:/data
+    restart: unless-stopped
+
+volumes:
+  shortify-data:
