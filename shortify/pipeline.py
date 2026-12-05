@@ -16,6 +16,7 @@ from .media.subtitles import attach, build_srt
 from .media.tools import MediaError, resolve
 from .media.vertical import compose
 from .select.energy import windows_from_audio
+from .select.llm import LlmError, Suggestion, rerank
 from .select.picker import pick, short_title
 from .select.scoring import score_window
 from .select.types import Pick, Window
@@ -153,16 +154,19 @@ class Pipeline:
                 max_seconds=settings.clip_max_seconds,
                 total=info.duration,
             )
-            picks = [
-                Pick(
-                    start=w.start,
-                    end=w.end,
-                    title=short_title(w.text, w.start),
-                    score=w.score,
-                    basis="transcript",
+            suggestions = self._suggestions(job_id, chosen)
+            picks = []
+            for position, window in enumerate(chosen, start=1):
+                suggestion = suggestions.get(position)
+                picks.append(
+                    Pick(
+                        start=window.start,
+                        end=window.end,
+                        title=suggestion.title if suggestion else short_title(window.text, window.start),
+                        score=suggestion.score if suggestion else window.score,
+                        basis="model" if suggestion else "transcript",
+                    )
                 )
-                for w in chosen
-            ]
         else:
             picks = self._picks_without_words(job_id, source, info, window_seconds, tools)
 
@@ -172,6 +176,30 @@ class Pipeline:
             + ("the transcript" if transcript is not None else "the audio"),
         )
         return picks
+
+    def _suggestions(self, job_id: str, windows: list[Window]) -> dict[int, Suggestion]:
+        """Ask the configured model to re-title and re-score the shortlist.
+
+        The selector has already decided which moments are candidates; the
+        model only ranks and names them, and anything it gets wrong is dropped
+        rather than allowed to reshape the job.
+        """
+        settings = self.settings
+        if not settings.llm_enabled or not windows:
+            return {}
+        try:
+            suggestions = rerank(
+                [window.text for window in windows],
+                base_url=settings.llm_base_url,
+                model=settings.llm_model,
+                api_key=settings.llm_api_key,
+                limit=len(windows),
+            )
+        except LlmError as exc:
+            self.store.note(job_id, f"model re-ranking skipped: {exc}")
+            return {}
+        self.store.note(job_id, f"model re-ranked {len(suggestions)} moment(s)")
+        return {suggestion.index: suggestion for suggestion in suggestions}
 
     def _picks_without_words(
         self,
