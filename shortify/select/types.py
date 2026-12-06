@@ -2,7 +2,19 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+
+# Latin words and CJK characters are counted separately and added: a transcript
+# is often one or the other, and "words per second" is meaningless if a Chinese
+# window always reads as zero words.
+_LATIN_WORD = re.compile(r"[A-Za-z0-9']+")
+_CJK_CHAR = re.compile(r"[㐀-䶿一-鿿豈-﫿぀-ヿ]")
+
+
+def words_in(text: str) -> int:
+    """A script-neutral word count for density: latin words + CJK characters."""
+    return len(_LATIN_WORD.findall(text)) + len(_CJK_CHAR.findall(text))
 
 
 @dataclass(frozen=True)
@@ -19,7 +31,7 @@ class Segment:
 
     @property
     def words(self) -> int:
-        return len(self.text.split())
+        return words_in(self.text)
 
 
 @dataclass
@@ -38,7 +50,7 @@ class Window:
 
     @property
     def words(self) -> int:
-        return len(self.text.split())
+        return words_in(self.text)
 
 
 @dataclass(frozen=True)

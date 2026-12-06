@@ -11,6 +11,9 @@ from .types import Window
 DEFAULT_OVERLAP = 0.3
 
 _FILLER_TAIL = re.compile(r"[\s,;:\-]+$")
+# A sentence ends at Latin or CJK punctuation. Chinese text has no space after
+# the mark, so the mark alone is the boundary.
+_SENTENCE_END = re.compile(r"(?<=[.!?。！？；;])")
 
 
 def overlap_ratio(first: Window, second: Window) -> float:
@@ -61,15 +64,25 @@ def fit(
 
 
 def short_title(text: str, at: float = 0.0) -> str:
-    """A readable label for the clip, from its own words."""
+    """A readable label for the clip, from its own words.
+
+    Word truncation suits English; Chinese has no spaces to truncate on, so a
+    title without spaces is cut by characters instead (about twenty, which is
+    what a phone shows before it wraps).
+    """
     cleaned = " ".join(text.split())
     if not cleaned:
         return f"Moment at {int(at) // 60:02d}:{int(at) % 60:02d}"
-    first = re.split(r"(?<=[.!?])\s+", cleaned)[0]
+    first = _SENTENCE_END.split(cleaned)[0]
     first = _FILLER_TAIL.sub("", first).strip(" \"'")
-    words = first.split()
-    if len(words) > 9:
-        first = " ".join(words[:9]) + "…"
+
+    if " " in first:
+        words = first.split()
+        if len(words) > 9:
+            first = " ".join(words[:9]) + "…"
+    elif len(first) > 22:
+        first = first[:21].rstrip() + "…"
+
     if len(first) > 64:
         first = first[:63].rstrip() + "…"
     return first[:1].upper() + first[1:] if first else f"Moment at {at:.0f}s"
