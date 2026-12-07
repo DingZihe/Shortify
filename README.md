@@ -22,6 +22,13 @@ locally, needs no database, and does the video work with ffmpeg.
 - Ranks by what actually makes a short work: questions, second person, numbers,
   curiosity, speech density, length — no API key required
 - Falls back to loudness for footage with no usable speech (music, game capture)
+- Scores Chinese as well as English: CJK density, ？/吗/为什么, Chinese numbers
+  and filler
+- Works from a **topic**: "45 seconds on why the guest dropped microservices".
+  Matching windows rise, and with a model configured the clip boundaries can be
+  revised around the request
+- Exports a **submission package** per job: clips, SRT, a cover each, and a
+  first draft of title, description and tags
 - Optionally asks any OpenAI-compatible model to re-rank the shortlist and
   write the titles
 - Serves a small web interface and a JSON API from the same process
@@ -74,12 +81,16 @@ curl -F file=@talk.mp4 http://localhost:8000/api/jobs
 # from a link (needs the download extra)
 curl -F url=https://www.youtube.com/watch?v=… http://localhost:8000/api/jobs
 
+# ask for a specific topic
+curl -F file=@talk.mp4 -F "topic=why the guest dropped microservices" http://localhost:8000/api/jobs
+
 # poll
 curl http://localhost:8000/api/jobs/<job_id>
 
 # list, download, cancel
 curl http://localhost:8000/api/jobs
 curl -OJ "http://localhost:8000/api/jobs/<job_id>/clips/1?download=1"
+curl -OJ http://localhost:8000/api/jobs/<job_id>/package
 curl -X DELETE http://localhost:8000/api/jobs/<job_id>
 ```
 
@@ -92,9 +103,11 @@ A job document looks like this while it runs:
   "stage": "rendering",
   "progress": 0.62,
   "info": { "duration": 612.4, "width": 1920, "height": 1080, "has_audio": true },
+  "topic": "why the guest dropped microservices",
   "clips": [
     { "index": 1, "filename": "clip_01.mp4", "title": "The one thing nobody tells you",
-      "start": 128.4, "end": 171.9, "score": 78.5, "subtitles": "clip_01.srt" }
+      "start": 128.4, "end": 171.9, "score": 78.5, "subtitles": "clip_01.srt",
+      "transcript": "clip_01.txt" }
   ],
   "log": ["…"]
 }
@@ -147,6 +160,11 @@ shortify/
   fail with the downloader's message.
 - The vertical layout does not track faces: `blur` keeps the whole frame and
   `crop` cuts the sides evenly. Face tracking is the obvious next step.
+- A topic needs a transcript. Without a recogniser it is recorded in the log
+  and the clips are chosen from the audio, which cannot match words.
+- The submission package is material, not publishing: nothing is posted, and
+  the description and tags are a first draft meant to be edited. Chinese tags
+  are bigrams and phrases, not segmented words.
 
 ## Test
 
