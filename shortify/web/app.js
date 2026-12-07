@@ -115,6 +115,7 @@ async function submit(event) {
   showError("");
 
   const url = $("#url").value.trim();
+  const topic = $("#topic").value.trim();
   if (!state.file && !url) {
     showError("Choose a file or paste a link first.");
     return;
@@ -134,14 +135,17 @@ async function submit(event) {
     if (state.file) {
       const form = new FormData();
       form.append("file", state.file, state.file.name);
+      if (topic) form.append("topic", topic);
       job = await api("/api/jobs", { method: "POST", body: form });
     } else {
       const form = new FormData();
       form.append("url", url);
+      if (topic) form.append("topic", topic);
       job = await api("/api/jobs", { method: "POST", body: form });
     }
     chooseFile(null);
     $("#url").value = "";
+    $("#topic").value = "";
     refresh([job, ...state.jobs.filter((item) => item.id !== job.id)]);
     schedulePoll();
   } catch (error) {
@@ -217,6 +221,9 @@ function card(job) {
 function paint(node, job) {
   const status = job.status;
   node.querySelector(".job-name").textContent = job.source || job.source_url || job.id;
+  const topic = node.querySelector(".job-topic");
+  topic.hidden = !job.topic;
+  topic.textContent = job.topic ? `“${job.topic}”` : "";
   node.querySelector(".job-time").textContent = when(job.created_at);
 
   const badge = node.querySelector(".badge");

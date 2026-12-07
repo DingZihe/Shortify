@@ -284,6 +284,13 @@ button {
   overflow-wrap: anywhere;
 }
 
+.job-topic {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
 .job-time {
   margin: 2px 0 0;
   font-family: var(--mono);

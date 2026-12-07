@@ -17,6 +17,8 @@ from .media.tools import MediaError, resolve
 from .media.vertical import compose
 from .select.energy import windows_from_audio
 from .select.llm import LlmError, Suggestion, rerank
+from .select import revisions as revision_step
+from .select.topic import apply as apply_topic, best_match
 from .select.picker import pick, short_title
 from .select.scoring import score_window
 from .select.types import Pick, Window
@@ -82,7 +84,7 @@ class Pipeline:
         )
 
         transcript = self._transcribe(job_id, source, info)
-        picks = self._select(job_id, source, info, transcript, tools)
+        picks = self._select(job_id, job.topic, source, info, transcript, tools)
         if not picks:
             raise RuntimeError("No usable moment was found in this video.")
 
@@ -130,6 +132,7 @@ class Pipeline:
     def _select(
         self,
         job_id: str,
+        topic: str,
         source: Path,
         info: MediaInfo,
         transcript: Transcript | None,
@@ -147,6 +150,13 @@ class Pipeline:
             )
             for window in windows:
                 score_window(window, position=window.start / max(1.0, info.duration))
+            if topic:
+                topic_terms = apply_topic(windows, topic)
+                if topic_terms and best_match(windows) <= 0:
+                    self.store.note(
+                        job_id,
+                        "no window mentions the topic; returning the best moments anyway",
+                    )
             chosen = pick(
                 windows,
                 limit=settings.clips_per_job,
@@ -154,20 +164,19 @@ class Pipeline:
                 max_seconds=settings.clip_max_seconds,
                 total=info.duration,
             )
-            suggestions = self._suggestions(job_id, chosen)
-            picks = []
-            for position, window in enumerate(chosen, start=1):
-                suggestion = suggestions.get(position)
-                picks.append(
-                    Pick(
-                        start=window.start,
-                        end=window.end,
-                        title=suggestion.title if suggestion else short_title(window.text, window.start),
-                        score=suggestion.score if suggestion else window.score,
-                        basis="model" if suggestion else "transcript",
-                    )
-                )
+            revised = None
+            if topic and settings.llm_enabled:
+                revised = self._revise(job_id, topic, chosen, transcript, info)
+            if revised:
+                picks = revised
+            else:
+                picks = self._named(job_id, chosen, topic)
         else:
+            if topic:
+                self.store.note(
+                    job_id,
+                    "a topic needs a transcript: enable transcription to match it",
+                )
             picks = self._picks_without_words(job_id, source, info, window_seconds, tools)
 
         self.store.note(
@@ -177,7 +186,25 @@ class Pipeline:
         )
         return picks
 
-    def _suggestions(self, job_id: str, windows: list[Window]) -> dict[int, Suggestion]:
+    def _named(self, job_id: str, windows: list[Window], topic: str) -> list[Pick]:
+        suggestions = self._suggestions(job_id, windows, topic)
+        picks = []
+        for position, window in enumerate(windows, start=1):
+            suggestion = suggestions.get(position)
+            picks.append(
+                Pick(
+                    start=window.start,
+                    end=window.end,
+                    title=suggestion.title if suggestion else short_title(window.text, window.start),
+                    score=suggestion.score if suggestion else window.score,
+                    basis="model" if suggestion else "transcript",
+                )
+            )
+        return picks
+
+    def _suggestions(
+        self, job_id: str, windows: list[Window], topic: str = ""
+    ) -> dict[int, Suggestion]:
         """Ask the configured model to re-title and re-score the shortlist.
 
         The selector has already decided which moments are candidates; the
@@ -194,12 +221,81 @@ class Pipeline:
                 model=settings.llm_model,
                 api_key=settings.llm_api_key,
                 limit=len(windows),
+                topic=topic,
             )
         except LlmError as exc:
             self.store.note(job_id, f"model re-ranking skipped: {exc}")
             return {}
         self.store.note(job_id, f"model re-ranked {len(suggestions)} moment(s)")
         return {suggestion.index: suggestion for suggestion in suggestions}
+
+    def _revise(
+        self,
+        job_id: str,
+        topic: str,
+        chosen: list[Window],
+        transcript: Transcript,
+        info: MediaInfo,
+    ) -> list[Pick] | None:
+        """Let the model move the boundaries around the topic, or give a reason."""
+        settings = self.settings
+        context, neighbours = self._neighbourhood(transcript, chosen)
+        try:
+            revisions = revision_step.propose(
+                topic=topic,
+                candidates=[(window.start, window.end) for window in chosen],
+                context=context,
+                neighbours=neighbours,
+                total=info.duration,
+                min_seconds=settings.clip_min_seconds,
+                max_seconds=settings.clip_max_seconds,
+                base_url=settings.llm_base_url,
+                model=settings.llm_model,
+                api_key=settings.llm_api_key,
+            )
+        except revision_step.NoAnswer as exc:
+            self.store.note(job_id, f"nothing in the material answers the topic: {exc}")
+            return None
+        except LlmError as exc:
+            self.store.note(job_id, f"topic revision skipped: {exc}")
+            return None
+
+        self.store.note(job_id, f"model proposed {len(revisions)} clip(s) for the topic")
+        picks = []
+        for revision in revisions[: settings.clips_per_job]:
+            score = max(
+                (
+                    window.score
+                    for window in chosen
+                    if min(revision.end, window.end) > max(revision.start, window.start)
+                ),
+                default=0.0,
+            )
+            picks.append(
+                Pick(
+                    start=revision.start,
+                    end=revision.end,
+                    title=revision.title,
+                    score=score,
+                    basis="revision",
+                )
+            )
+        return picks or None
+
+    @staticmethod
+    def _neighbourhood(
+        transcript: Transcript, chosen: list[Window]
+    ) -> tuple[str, str]:
+        start, end = chosen[0].start, chosen[-1].end
+        inside = [s for s in transcript.segments if s.end > start and s.start < end]
+        before = [s for s in transcript.segments if s.end <= start][-3:]
+        after = [s for s in transcript.segments if s.start >= end][:3]
+        context = "\n".join(f"{s.start:.1f}s: {s.text}" for s in inside)
+        neighbour_text = "\n".join(
+            [f"{s.start:.1f}s: {s.text}" for s in before]
+            + [f"{s.start:.1f}s: {s.text}" for s in after]
+        )
+        return context, neighbour_text
 
     def _picks_without_words(
         self,

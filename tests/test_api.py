@@ -134,3 +134,21 @@ def test_a_clip_is_served_from_the_job_folder(client, settings):
     assert response.status_code == 200
     assert response.content == b"fake video"
     assert "inline" in response.headers["content-disposition"]
+
+
+def test_a_topic_travels_with_the_job(client):
+    response = client.post(
+        "/api/jobs",
+        files={"file": ("clip.mp4", b"data", "video/mp4")},
+        data={"topic": "  微服务   架构 "},
+    )
+    assert response.status_code == 201
+    assert response.json()["topic"] == "微服务 架构"
+
+
+def test_an_over_long_topic_is_refused_before_anything_is_created(client, settings):
+    response = client.post(
+        "/api/jobs", data={"url": "https://example.com/v", "topic": "x" * 301}
+    )
+    assert response.status_code == 400
+    assert list(settings.jobs_dir.iterdir()) == []
