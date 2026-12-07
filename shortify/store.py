@@ -42,6 +42,7 @@ class ClipRecord:
     end: float
     score: float = 0.0
     subtitles: str = ""
+    transcript: str = ""
 
     @property
     def duration(self) -> float:

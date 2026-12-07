@@ -232,9 +232,12 @@ function paint(node, job) {
 
   const cancel = node.querySelector(".cancel");
   const remove = node.querySelector(".remove");
+  const pack = node.querySelector(".package");
   const open = status === "queued" || status === "running";
   cancel.hidden = !open;
   remove.hidden = open;
+  pack.hidden = !(status === "done" && (job.clips || []).length);
+  pack.href = `/api/jobs/${job.id}/package`;
 
   const progress = Math.round(Math.max(0, Math.min(1, job.progress || 0)) * 100);
   const bar = node.querySelector(".bar");
