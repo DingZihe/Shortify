@@ -31,6 +31,7 @@ ALLOWED_SUFFIXES = {
     ".avi", ".mpeg", ".mpg", ".ts", ".flv", ".wmv",
 }
 CHUNK = 1 << 20
+TOPIC_MAX = 300
 
 
 def _display_name(raw: str | None) -> str:
@@ -95,6 +96,7 @@ def create_app(
             "subtitles": settings.subtitles,
             "transcriber": transcriber(),
             "link_downloads": True,
+            "topic_max_length": TOPIC_MAX,
         }
 
     # -- jobs --------------------------------------------------------------
@@ -103,11 +105,17 @@ def create_app(
     async def submit(
         file: UploadFile | None = File(default=None),
         url: str | None = Form(default=None),
+        topic: str | None = Form(default=None),
     ):
         if file is None and not (url or "").strip():
             raise HTTPException(400, "Send a file or a link.")
         if file is not None and (url or "").strip():
             raise HTTPException(400, "Send a file or a link, not both.")
+        wanted = " ".join((topic or "").split())
+        if len(wanted) > TOPIC_MAX:
+            raise HTTPException(
+                400, f"The topic is longer than {TOPIC_MAX} characters."
+            )
 
         if file is not None:
             name = _display_name(file.filename)
@@ -118,7 +126,7 @@ def create_app(
                     "Unsupported file type. Send one of: "
                     + ", ".join(sorted(ALLOWED_SUFFIXES)),
                 )
-            job = store.create(source=name)
+            job = store.create(source=name, topic=wanted)
             destination = store.dir(job.id) / f"source{suffix}"
             try:
                 written = await _save_upload(file, destination, settings.max_upload_mb)
@@ -134,7 +142,7 @@ def create_app(
                 link = await asyncio.to_thread(check_url, str(url))
             except SourceError as exc:
                 raise HTTPException(400, str(exc)) from exc
-            job = store.create(source_url=link)
+            job = store.create(source_url=link, topic=wanted)
             store.note(job.id, "queued from a link")
 
         app.state.executor.submit(work, job.id)

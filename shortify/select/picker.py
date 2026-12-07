@@ -59,6 +59,7 @@ def fit(
         end=round(max(start + 0.5, end), 3),
         text=window.text,
         score=window.score,
+        relevance=window.relevance,
         reasons=window.reasons,
     )
 

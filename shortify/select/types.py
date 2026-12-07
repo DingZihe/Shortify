@@ -42,6 +42,7 @@ class Window:
     end: float
     text: str
     score: float = 0.0
+    relevance: float = 0.0
     reasons: tuple[str, ...] = field(default_factory=tuple)
 
     @property

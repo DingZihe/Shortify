@@ -40,6 +40,12 @@
                  placeholder="https://www.youtube.com/watch?v=…">
         </label>
 
+        <label class="field">
+          <span class="field-label">Topic (optional)</span>
+          <input id="topic" type="text" maxlength="300" autocomplete="off"
+                 placeholder="e.g. 45 seconds on why the guest dropped microservices">
+        </label>
+
         <div class="actions">
           <button type="submit" class="primary" id="submit">Clip it</button>
           <span class="hint" id="limits"></span>
@@ -62,6 +68,7 @@
       <header class="job-head">
         <div class="job-id">
           <h3 class="job-name"></h3>
+          <p class="job-topic" hidden></p>
           <p class="job-time"></p>
         </div>
         <div class="job-state">

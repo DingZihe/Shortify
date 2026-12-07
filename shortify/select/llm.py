@@ -95,15 +95,27 @@ def _post(url: str, body: dict, api_key: str, timeout: float) -> str:
         raise LlmError(f"the model endpoint is unreachable ({exc})") from exc
 
 
-def _parse(raw: str) -> list[dict]:
+def ask_json(
+    prompt: str,
+    *,
+    base_url: str,
+    model: str,
+    api_key: str = "",
+    timeout: float = DEFAULT_TIMEOUT,
+) -> dict:
+    """One request, parsed as a JSON object. Raises :class:`LlmError`."""
+    url = f"{base_url.rstrip('/')}/chat/completions"
+    try:
+        raw = _post(url, _request_body(model, prompt, json_mode=True), api_key, timeout)
+    except LlmError:
+        raw = _post(url, _request_body(model, prompt, json_mode=False), api_key, timeout)
     try:
         payload = json.loads(_strip_fences(raw))
     except json.JSONDecodeError as exc:
         raise LlmError("the model answered something that is not JSON") from exc
-    picks = payload.get("picks") if isinstance(payload, dict) else payload
-    if not isinstance(picks, list):
-        raise LlmError("the answer has no list of picks")
-    return [item for item in picks if isinstance(item, dict)]
+    if not isinstance(payload, dict):
+        raise LlmError("the answer is not a JSON object")
+    return payload
 
 
 def rerank(
@@ -113,6 +125,7 @@ def rerank(
     model: str,
     api_key: str = "",
     limit: int = 5,
+    topic: str = "",
     timeout: float = DEFAULT_TIMEOUT,
 ) -> list[Suggestion]:
     """Ask the model to rank and title the candidates. Raises :class:`LlmError`."""
@@ -120,19 +133,29 @@ def rerank(
     if not candidates or limit <= 0:
         return []
 
+    wanted = (topic or "").strip()
+    topic_line = (
+        f"\nThe creator asked for: {wanted}\n"
+        "A candidate that does not answer that request scores 0.\n"
+        if wanted
+        else ""
+    )
     prompt = PROMPT.format(
         limit=max(1, min(limit, len(candidates))),
         candidates=_candidates(texts),
+        topic=topic_line,
     )
-    url = f"{base_url.rstrip('/')}/chat/completions"
-    try:
-        raw = _post(url, _request_body(model, prompt, json_mode=True), api_key, timeout)
-    except LlmError:
-        # Plenty of local servers reject response_format; ask again without it.
-        raw = _post(url, _request_body(model, prompt, json_mode=False), api_key, timeout)
+    payload = ask_json(
+        prompt, base_url=base_url, model=model, api_key=api_key, timeout=timeout
+    )
+    picks = payload.get("picks")
+    if not isinstance(picks, list):
+        raise LlmError("the answer has no list of picks")
 
     attempts: dict[int, Suggestion] = {}
-    for item in _parse(raw):
+    for item in picks:
+        if not isinstance(item, dict):
+            continue
         try:
             index = int(item.get("index"))
         except (TypeError, ValueError):
