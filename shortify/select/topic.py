@@ -34,7 +34,7 @@ MAX_TERMS = 12
 BOOST = 30.0
 
 
-def terms(topic: str) -> tuple[str, ...]:
+def terms(topic: str, limit: int = MAX_TERMS) -> tuple[str, ...]:
     """Latins words and CJK bigrams from the topic, in order, without stopwords."""
     found: list[str] = []
     for word in _LATIN_WORD.findall(topic or ""):
@@ -44,6 +44,10 @@ def terms(topic: str) -> tuple[str, ...]:
     for run in _CJK_RUN.findall(topic or ""):
         if len(run) == 1:
             continue
+        # A short run is a phrase: keep it whole, then its bigrams, so that
+        # "微服务架构" matches as a phrase and still matches its parts.
+        if len(run) <= 6 and run not in CJK_STOP:
+            found.append(run)
         pairs = [run[index:index + 2] for index in range(len(run) - 1)]
         found.extend(pair for pair in pairs if pair not in CJK_STOP)
 
@@ -51,7 +55,7 @@ def terms(topic: str) -> tuple[str, ...]:
     for term in found:
         if term not in unique:
             unique.append(term)
-    return tuple(unique[:MAX_TERMS])
+    return tuple(unique[: max(1, limit)])
 
 
 def relevance(text: str, topic_terms: tuple[str, ...]) -> float:

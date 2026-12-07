@@ -2,10 +2,11 @@ from shortify.select.topic import apply, best_match, relevance, terms
 from shortify.select.types import Window
 
 
-def test_terms_keep_latin_words_and_cjk_bigrams():
+def test_terms_keep_latin_words_and_cjk_phrases():
     found = terms("Why teams drop microservices 微服务架构")
     assert "why" in found
     assert "microservices" in found
+    assert "微服务架构" in found
     assert "微服" in found and "服务" in found and "架构" in found
 
 
@@ -25,7 +26,7 @@ def test_terms_are_capped_and_unique():
 
 def test_relevance_counts_distinct_terms():
     topic = terms("微服务架构")
-    assert relevance("我们聊了微服务和架构", topic) == 0.75
+    assert relevance("我们聊了微服务和架构", topic) == 0.6
     assert relevance("完全无关的内容", topic) == 0.0
     assert relevance("微服务架构", topic) == 1.0
 

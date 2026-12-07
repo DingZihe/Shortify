@@ -45,7 +45,7 @@ def test_model_titles_and_scores_replace_the_heuristic(monkeypatch, prepared):
         "rerank",
         lambda texts, **kwargs: [Suggestion(index=1, title="The one thing", score=91.0)],
     )
-    picks = pipeline._select(job_id, Path("source.mp4"), INFO, TRANSCRIPT, tools=None)
+    picks = pipeline._select(job_id, "", Path("source.mp4"), INFO, TRANSCRIPT, tools=None)
     assert picks[0].title == "The one thing"
     assert picks[0].score == 91.0
     assert picks[0].basis == "model"
@@ -59,7 +59,7 @@ def test_a_model_failure_keeps_the_local_choice(monkeypatch, prepared):
         raise LlmError("down")
 
     monkeypatch.setattr(pipeline_module, "rerank", broken)
-    picks = pipeline._select(job_id, Path("source.mp4"), INFO, TRANSCRIPT, tools=None)
+    picks = pipeline._select(job_id, "", Path("source.mp4"), INFO, TRANSCRIPT, tools=None)
     assert picks[0].basis == "transcript"
     assert picks[0].title
     assert any("re-ranking skipped" in line for line in store.get(job_id).log)
@@ -77,6 +77,6 @@ def test_no_model_configured_means_no_call(monkeypatch, tmp_path):
 
     monkeypatch.setattr(pipeline_module, "rerank", forbidden)
     picks = Pipeline(settings, store)._select(
-        job.id, Path("source.mp4"), INFO, TRANSCRIPT, tools=None
+        job.id, "", Path("source.mp4"), INFO, TRANSCRIPT, tools=None
     )
     assert picks and all(pick.basis == "transcript" for pick in picks)
