@@ -152,3 +152,39 @@ def test_an_over_long_topic_is_refused_before_anything_is_created(client, settin
     )
     assert response.status_code == 400
     assert list(settings.jobs_dir.iterdir()) == []
+
+
+def test_the_package_is_only_for_a_finished_job(client):
+    job = _upload(client).json()
+    assert client.get(f"/api/jobs/{job['id']}/package").status_code == 409
+
+
+def test_a_finished_job_ships_a_zip(client, settings):
+    import io
+    import zipfile
+
+    job = _upload(client).json()
+    directory = settings.jobs_dir / job["id"]
+    (directory / "clip_01.mp4").write_bytes(b"fake video")
+    client.app.state.store.update(
+        job["id"],
+        status="done",
+        clips=[
+            {
+                "index": 1,
+                "filename": "clip_01.mp4",
+                "title": "one moment",
+                "start": 0.0,
+                "end": 30.0,
+                "score": 50.0,
+                "subtitles": "",
+                "transcript": "",
+            }
+        ],
+    )
+    response = client.get(f"/api/jobs/{job['id']}/package")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert "clip_01.mp4" in archive.namelist()
+        assert "submission.json" in archive.namelist()

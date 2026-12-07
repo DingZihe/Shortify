@@ -382,6 +382,7 @@ class Pipeline:
             finally:
                 temporary.unlink(missing_ok=True)
 
+            spoken = self._clip_text(directory, stem, moment, transcript)
             clips.append(
                 ClipRecord(
                     index=position,
@@ -391,6 +392,7 @@ class Pipeline:
                     end=moment.end,
                     score=moment.score,
                     subtitles=subtitles.name if subtitles else "",
+                    transcript=spoken.name if spoken else "",
                 )
             )
             self.store.update(
@@ -398,6 +400,23 @@ class Pipeline:
             )
             self.store.note(job_id, f"clip {position}/{len(picks)} rendered")
         return clips
+
+    def _clip_text(
+        self, directory: Path, stem: str, moment: Pick, transcript: Transcript | None
+    ) -> Path | None:
+        """Keep what is said in the clip next to it: captions, packages and search."""
+        if transcript is None:
+            return None
+        words = " ".join(
+            segment.text.strip()
+            for segment in transcript.segments
+            if segment.end > moment.start and segment.start < moment.end
+        ).strip()
+        if not words:
+            return None
+        path = directory / f"{stem}.txt"
+        path.write_text(words, encoding="utf-8")
+        return path
 
     def _attach_subtitles(
         self,

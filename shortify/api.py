@@ -18,10 +18,13 @@ from typing import Callable
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 
 from . import __version__
 from .pipeline import Pipeline
 from .settings import Settings
+from . import package
+from .media.tools import MediaError, resolve
 from .sources import SourceError, check_url
 from .store import JobRecord, JobStore
 from .transcribe import available as transcriber
@@ -210,6 +213,33 @@ def create_app(
             path,
             media_type="application/x-subrip",
             headers={"Content-Disposition": f'inline; filename="{path.name}"'},
+        )
+
+    @app.get("/api/jobs/{job_id}/package")
+    async def get_package(job_id: str):
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Job not found")
+        if job.status != "done":
+            raise HTTPException(409, "The job is not finished yet.")
+        if not job.clips:
+            raise HTTPException(409, "This job has no clips.")
+        try:
+            tools = resolve(settings)
+        except MediaError:
+            tools = None  # the package is still worth having without covers
+        target = settings.data_dir / "tmp" / f"{job_id}.zip"
+        try:
+            await asyncio.to_thread(package.build, job, store, tools, target)
+        except FileNotFoundError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return FileResponse(
+            target,
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": f'attachment; filename="shortify-{job_id[:8]}.zip"'
+            },
+            background=BackgroundTask(package.discard, target),
         )
 
     # The built interface, if this checkout has one. Mounted last so it never

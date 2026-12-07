@@ -224,6 +224,8 @@ button {
 
 .quiet:hover { border-color: var(--accent); color: var(--ink); }
 
+.quiet.package { text-decoration: none; }
+
 .hint {
   font-family: var(--mono);
   font-size: 11px;
