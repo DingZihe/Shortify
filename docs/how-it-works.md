@@ -74,6 +74,14 @@ transcription:
 | length | +7 / −10 | 22–48 s is the sweet spot |
 | cold open | −6 | the first 8% of a recording is usually setup |
 
+Chinese is not a special case with a switch on it. Density counts CJK
+characters as well as Latin words (`words_in`), so a Chinese window no longer
+reads as zero words and takes the "sparse speech" penalty. Questions are
+recognised by the interrogatives as well as the marks, because recognisers drop
+punctuation: 为什么, 怎么, 吗, 呢 and ？ all count. The other cue lists carry their
+Chinese equivalents, and a title splits on 。！？ and is cut by characters when
+there are no spaces to cut on.
+
 A model could do better on any single window. This cannot be worse on average,
 is deterministic, costs nothing, and its reasons appear in the log when a pick
 looks odd.
@@ -106,6 +114,60 @@ The model cannot add a moment. Its answer is validated index by index — an
 invented number, a duplicate, an empty title or a non-JSON reply is dropped and
 the local title stands. Servers that reject `response_format` are asked a second
 time without it. Any failure is one line in the log.
+
+## Topics
+
+A creator who knows what they want should not have to read fifteen clips to find
+it. `POST /api/jobs` takes an optional `topic` (300 characters, stored on the
+job).
+
+**Locally**, the topic becomes Latin words and CJK bigrams, with a short phrase
+kept whole (`微服务架构`). Each window is scored on how many of those terms it
+contains, and a match adds up to 30 points — capped, so it cannot on its own
+outrank everything else. If no window mentions the topic, the log says so and
+the best moments are returned anyway: an unmatched topic is not a failed job.
+
+**With a model configured**, the topic also drives the boundary revision
+(`select/revisions.py`). The model is shown the selected moments, the transcript
+inside them and the request, and may move a boundary — the sentence before a
+point often carries its premise. Its answer is validated here:
+
+- inside the source, and within the configured length band;
+- overlapping one of the candidates it was shown by at least a quarter of its
+  own length, so it can adjust a clip but not invent one elsewhere;
+- a title is required, duplicates are dropped, and there are never more
+  revisions than candidates.
+
+Two rounds at most: if the first answer says the material does not answer the
+topic, the second adds the surrounding transcript and that reason, because a
+premise just outside the clip is the usual answer. If it still finds nothing,
+the job keeps its local picks and logs the reason.
+
+Without a transcript the topic cannot match anything. The job records that and
+clips from the audio, rather than pretending to have searched the words.
+
+## Submission package
+
+`GET /api/jobs/{id}/package` returns one zip per finished job:
+
+```
+clip_01.mp4   the vertical clip
+clip_01.srt   its captions
+clip_01.txt   the words spoken in it
+cover_01.jpg  a frame from about a third of the way in
+submission.json  title, description and tags, per clip
+README.txt    what all of that is
+```
+
+Publishing stays manual. Every platform wants its fields filled a little
+differently, and an account the user has not connected is not Shortify's to post
+to, so the package is the material and a draft.
+
+The description is the clip's own words, bounded; the tags prefer the requested
+topic, then Latin words, then CJK phrases, then bigrams. A Chinese tag without a
+segmenter is approximate and the package says so. A cover that cannot be taken
+(no ffmpeg, an undecodable clip) costs the cover and not the package — the same
+rule as captions.
 
 ## Rendering
 
@@ -142,6 +204,7 @@ data/jobs/<id>/
   source.mp4      what was uploaded or downloaded
   clip_01.mp4     a finished clip
   clip_01.srt     its captions
+  clip_01.txt     what is said in it
 ```
 
 `job.json` is written through a temporary file and `os.replace`, so a reader

@@ -27,3 +27,18 @@ Shortify 的规则可作为低成本参照，但其词密度正则只统计拉�
 4. **对照评测。** 开发前按源视频划分调试集和留出集，第一轮目标为至少 10 段授权素材、30 条请求。同一素材和时长约束下，比较 Shortify 原有本地规则、单次主题提示、可回查修订三种方式，后两种使用同一模型。打乱输出顺序进行盲评，报告主题命中数、可独立理解数、直接采纳数及其分母，附每条成本、耗时和失败样例。只在完成实测后填写结果。
 
 第一版完成后，可按评测暴露的问题选择下一项工作：术语误识别多时做中文术语表，录屏被裁掉关键信息时做重点区域构图，重剪耗时占比高时做阶段复用与恢复。
+
+## 实施进展
+
+2026-12-05，基线 `1e16e4d` 之上的改动，均已带测试提交：
+
+| 计划项 | 状态 | 落点 |
+|---|---|---|
+| 中文规则打分（本计划指出的正则问题） | 已完成 | `shortify/select/scoring.py`、`select/types.py`（`words_in`）、`select/picker.py`；测试 `tests/test_chinese.py` |
+| 按主题选片 | 已完成第一版 | `shortify/select/topic.py`（词项、加权、无命中提示）；API 的 `topic` 参数；测试 `tests/test_topic.py`、`tests/test_topic_pipeline.py` |
+| 主题修订与边界调整 | 已完成第一版 | `shortify/select/revisions.py`（两轮、时长/范围/重叠校验、`NoAnswer`）；测试 `tests/test_revisions.py` |
+| 投稿包导出 | 已完成 | `shortify/package.py`、`media/cover.py`、`GET /api/jobs/{id}/package`；测试 `tests/test_package.py` |
+| B 站链接端到端 | 未验证 | 仍走 `yt-dlp` + 现有 URL 校验；分 P、短链需按本计划用授权素材实测 |
+| 对照评测 | 未开始 | 需授权素材与 30 条请求，先划分调试集与留出集 |
+
+尚未覆盖的部分，与本计划一致：中文分词（标签仍是大词/二元组草稿）、重点区域构图、阶段复用。
