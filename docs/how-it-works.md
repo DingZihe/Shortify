@@ -217,6 +217,12 @@ There is no queue on disk. A job that was waiting when the process died is not
 silently revived — it is marked failed, because pretending otherwise would hide
 a real loss.
 
+Housekeeping (`JobStore.prune`) deletes finished jobs by age and, when
+`SHORTIFY_STORAGE_MAX_MB` is set, the oldest finished ones until the total fits.
+It runs before the first request and then on a timer, in a worker thread since
+walking thousands of directories is disk work. A queued or running job is never
+a candidate: its folder *is* the job.
+
 ## HTTP
 
 Uploads are streamed to disk against the configured limit and a type allowlist;

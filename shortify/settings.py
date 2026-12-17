@@ -67,6 +67,11 @@ class Settings:
     ffmpeg_bin: str = ""
     ffprobe_bin: str = ""
 
+    # Housekeeping: 0 disables either limit.
+    job_retention_hours: float = 168.0
+    storage_max_mb: int = 0
+    cleanup_minutes: int = 60
+
     @classmethod
     def from_env(cls) -> "Settings":
         mode = _text("SHORTIFY_RENDER_MODE", "blur").lower()
@@ -93,6 +98,9 @@ class Settings:
             llm_api_key=_text("SHORTIFY_LLM_API_KEY"),
             ffmpeg_bin=_text("SHORTIFY_FFMPEG"),
             ffprobe_bin=_text("SHORTIFY_FFPROBE"),
+            job_retention_hours=max(0.0, _number("SHORTIFY_JOB_RETENTION_HOURS", 168.0)),
+            storage_max_mb=max(0, _count("SHORTIFY_STORAGE_MAX_MB", 0)),
+            cleanup_minutes=max(0, _count("SHORTIFY_CLEANUP_MINUTES", 60)),
         )
 
     @property

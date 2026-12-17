@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -35,6 +35,24 @@ ALLOWED_SUFFIXES = {
 }
 CHUNK = 1 << 20
 TOPIC_MAX = 300
+
+
+def _prune(settings: Settings, store: JobStore) -> list[str]:
+    return store.prune(
+        retention_hours=settings.job_retention_hours,
+        max_mb=settings.storage_max_mb,
+    )
+
+
+async def _cleanup_loop(settings: Settings, store: JobStore) -> None:
+    while True:
+        await asyncio.sleep(settings.cleanup_minutes * 60)
+        try:
+            await asyncio.to_thread(_prune, settings, store)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # a failed sweep must not kill the loop
+            continue
 
 
 def _display_name(raw: str | None) -> str:
@@ -67,9 +85,22 @@ def create_app(
             max_workers=settings.workers, thread_name_prefix="shortify"
         )
         app.state.executor = executor
+        # Old and oversized job folders go before the first request is served,
+        # then on a timer. Reading thousands of directories is disk work, so it
+        # happens off the event loop.
+        await asyncio.to_thread(_prune, settings, store)
+        sweeper = (
+            asyncio.create_task(_cleanup_loop(settings, store))
+            if settings.cleanup_minutes > 0
+            else None
+        )
         try:
             yield
         finally:
+            if sweeper is not None:
+                sweeper.cancel()
+                with suppress(asyncio.CancelledError):
+                    await sweeper
             executor.shutdown(wait=False, cancel_futures=True)
 
     app = FastAPI(
@@ -100,6 +131,8 @@ def create_app(
             "transcriber": transcriber(),
             "link_downloads": True,
             "topic_max_length": TOPIC_MAX,
+            "job_retention_hours": settings.job_retention_hours,
+            "storage_max_mb": settings.storage_max_mb,
         }
 
     # -- jobs --------------------------------------------------------------

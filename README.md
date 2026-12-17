@@ -132,6 +132,9 @@ full list with comments.
 | `SHORTIFY_LLM_BASE_URL` | *(empty)* | e.g. `http://localhost:11434/v1` |
 | `SHORTIFY_LLM_MODEL` | *(empty)* | model name on that endpoint |
 | `SHORTIFY_FFMPEG` / `SHORTIFY_FFPROBE` | *(PATH)* | Binary overrides |
+| `SHORTIFY_JOB_RETENTION_HOURS` | `168` | Finished jobs older than this are deleted (`0` keeps them) |
+| `SHORTIFY_STORAGE_MAX_MB` | `0` | Cap for all job folders; oldest finished go first (`0` = off) |
+| `SHORTIFY_CLEANUP_MINUTES` | `60` | How often housekeeping runs (`0` = at start-up only) |
 
 ## How it works
 
@@ -154,7 +157,10 @@ shortify/
 
 - One process runs both the API and the jobs. `SHORTIFY_WORKERS` above the
   number of cores you are willing to give ffmpeg will not make it faster.
-- Jobs are folders under `SHORTIFY_DATA_DIR`; nothing prunes them yet.
+- Jobs are folders under `SHORTIFY_DATA_DIR`. Housekeeping deletes finished
+  jobs older than `SHORTIFY_JOB_RETENTION_HOURS`, and the oldest finished ones
+  while the folder is over `SHORTIFY_STORAGE_MAX_MB`. A queued or running job
+  is never touched, whatever the limits say.
 - A link is fetched with `yt-dlp` and only after its host resolves to public
   addresses. There is no cookie support, so a video that needs a sign-in will
   fail with the downloader's message.
