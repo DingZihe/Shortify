@@ -157,6 +157,8 @@ shortify/
 
 - One process runs both the API and the jobs. `SHORTIFY_WORKERS` above the
   number of cores you are willing to give ffmpeg will not make it faster.
+- A restart re-submits jobs that were still queued; a job that was mid-render
+  is marked failed, because there is nothing to resume from.
 - Jobs are folders under `SHORTIFY_DATA_DIR`. Housekeeping deletes finished
   jobs older than `SHORTIFY_JOB_RETENTION_HOURS`, and the oldest finished ones
   while the folder is over `SHORTIFY_STORAGE_MAX_MB`. A queued or running job

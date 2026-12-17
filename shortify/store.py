@@ -187,16 +187,27 @@ class JobStore:
             shutil.rmtree(directory, ignore_errors=True)
             return True
 
-    def recover(self) -> int:
-        """Close jobs that a restart interrupted.
+    def queued(self) -> list[JobRecord]:
+        """Jobs waiting for a worker, oldest first (start-up re-submits these)."""
+        waiting = [
+            job
+            for job in self.list_jobs(limit=100_000)
+            if job.status == "queued"
+        ]
+        waiting.sort(key=lambda job: job.created_at)
+        return waiting
 
-        There is no queue on disk, only the documents; a job that was queued or
-        running when the process died will never be picked up again, and
-        leaving it "running" forever would be a lie to whoever polls it.
+    def recover(self) -> int:
+        """Close jobs that a restart interrupted mid-render.
+
+        A *queued* job is not interrupted: nothing had started, its source is
+        on disk and the caller can hand it to a worker again. A *running* one
+        was in the middle of ffmpeg with nothing saved to resume from, so it is
+        closed as failed rather than left saying "running" to whoever polls.
         """
         closed = 0
-        for job in self.list_jobs(limit=10_000):
-            if job.status not in OPEN:
+        for job in self.list_jobs(limit=100_000):
+            if job.status != "running":
                 continue
             self.update(
                 job.id,

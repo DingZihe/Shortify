@@ -70,18 +70,28 @@ def test_file_never_escapes_the_job_folder(store):
     assert store.file(job.id, str(Path("/etc/passwd"))) is None
 
 
-def test_recover_closes_interrupted_jobs(store):
+def test_recover_closes_running_jobs_and_leaves_queued_ones(store):
     running = store.create(source="a.mp4")
     store.update(running.id, status="running")
     queued = store.create(source="b.mp4")
     done = store.create(source="c.mp4")
     store.update(done.id, status="done")
 
-    assert store.recover() == 2
+    assert store.recover() == 1
     assert store.get(running.id).status == "failed"
     assert store.get(running.id).stage == "interrupted"
-    assert store.get(queued.id).status == "failed"
+    assert store.get(queued.id).status == "queued"
     assert store.get(done.id).status == "done"
+
+
+def test_queued_jobs_are_listed_oldest_first(store):
+    first = store.create(source="a.mp4")
+    second = store.create(source="b.mp4")
+    done = store.create(source="c.mp4")
+    store.update(done.id, status="done")
+    store.update(first.id, created_at="2026-01-01T00:00:00Z")
+    store.update(second.id, created_at="2026-02-01T00:00:00Z")
+    assert [job.id for job in store.queued()] == [first.id, second.id]
 
 
 def test_listing_is_newest_first(store):
