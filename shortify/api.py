@@ -85,6 +85,10 @@ def create_app(
             max_workers=settings.workers, thread_name_prefix="shortify"
         )
         app.state.executor = executor
+        # A job that was waiting when the process stopped never started, so
+        # its folder is still whole: hand it to a worker again.
+        for waiting in store.queued():
+            executor.submit(work, waiting.id)
         # Old and oversized job folders go before the first request is served,
         # then on a timer. Reading thousands of directories is disk work, so it
         # happens off the event loop.

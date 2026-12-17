@@ -213,9 +213,12 @@ which is what makes a restart a non-event: the API answers from the file, and
 the startup recovery closes anything that was still marked queued or running
 with a line saying it was interrupted.
 
-There is no queue on disk. A job that was waiting when the process died is not
-silently revived — it is marked failed, because pretending otherwise would hide
-a real loss.
+A restart is divided by what had actually happened. A job that was **queued**
+never started: its source is on disk and nothing was rendered, so the API hands
+it to a worker again before serving the first request. A job that was
+**running** was in the middle of ffmpeg with nothing saved to resume from, so it
+is closed as failed with a line saying the server restarted. Reviving it would
+mean pretending a half-render was not lost.
 
 Housekeeping (`JobStore.prune`) deletes finished jobs by age and, when
 `SHORTIFY_STORAGE_MAX_MB` is set, the oldest finished ones until the total fits.
