@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import threading
+import time
 import uuid
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
@@ -31,6 +32,13 @@ TERMINAL = ("done", "failed", "cancelled")
 
 def timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _epoch(stamp: str) -> float:
+    try:
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except (ValueError, AttributeError):
+        return 0.0
 
 
 @dataclass
@@ -198,6 +206,59 @@ class JobStore:
             )
             closed += 1
         return closed
+
+    # -- housekeeping ------------------------------------------------------
+
+    def size_bytes(self, job_id: str) -> int:
+        directory = self.dir(job_id)
+        total = 0
+        for path in directory.rglob("*"):
+            try:
+                if path.is_file():
+                    total += path.stat().st_size
+            except OSError:
+                continue
+        return total
+
+    def prune(
+        self,
+        *,
+        retention_hours: float,
+        max_mb: int,
+        now: float | None = None,
+    ) -> list[str]:
+        """Delete finished jobs that are too old or too large to keep.
+
+        A job that is still queued or running is never touched, whatever the
+        limits say: its folder is the job. Callers decide how often this runs.
+        """
+        moment = time.time() if now is None else float(now)
+        finished = [
+            job for job in self.list_jobs(limit=100_000) if job.status in TERMINAL
+        ]
+        finished.sort(key=lambda job: _epoch(job.updated_at) or 0.0)
+        removed: list[str] = []
+
+        if retention_hours > 0:
+            cutoff = moment - retention_hours * 3600.0
+            for job in list(finished):
+                if (_epoch(job.updated_at) or 0.0) < cutoff:
+                    self.delete(job.id)
+                    finished.remove(job)
+                    removed.append(job.id)
+
+        if max_mb > 0:
+            cap = max_mb * 1024 * 1024
+            total = sum(self.size_bytes(job.id) for job in self.list_jobs(limit=100_000))
+            for job in finished:
+                if total <= cap:
+                    break
+                freed = self.size_bytes(job.id)
+                self.delete(job.id)
+                total -= freed
+                removed.append(job.id)
+
+        return removed
 
     # -- files -------------------------------------------------------------
 
