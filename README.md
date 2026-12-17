@@ -113,6 +113,19 @@ A job document looks like this while it runs:
 }
 ```
 
+## Checking a link
+
+Before clipping something from a link, see what the downloader resolves — title,
+duration, part, best height and whether it has audio — without downloading it:
+
+```bash
+pip install -e ".[download]"
+python -m shortify.linkcheck https://www.bilibili.com/video/BV...?p=1
+```
+
+It makes the same request the job will (`noplaylist`, the part the URL names),
+so a link that reads fine here downloads the same way.
+
 ## Configuration
 
 Everything is read from the environment once at start-up. `.env.example` has the
