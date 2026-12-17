@@ -38,7 +38,7 @@ Shortify 的规则可作为低成本参照，但其词密度正则只统计拉�
 | 按主题选片 | 已完成第一版 | `shortify/select/topic.py`（词项、加权、无命中提示）；API 的 `topic` 参数；测试 `tests/test_topic.py`、`tests/test_topic_pipeline.py` |
 | 主题修订与边界调整 | 已完成第一版 | `shortify/select/revisions.py`（两轮、时长/范围/重叠校验、`NoAnswer`）；测试 `tests/test_revisions.py` |
 | 投稿包导出 | 已完成 | `shortify/package.py`、`media/cover.py`、`GET /api/jobs/{id}/package`；测试 `tests/test_package.py` |
-| B 站链接端到端 | 未验证 | 仍走 `yt-dlp` + 现有 URL 校验；分 P、短链需按本计划用授权素材实测 |
+| B 站链接端到端 | 未验证（校验工具已加） | `python -m shortify.linkcheck <url>` 只取元数据，打印标题/时长/分 P/最高清晰度/是否有音轨，请求方式与下载一致；分 P、短链仍需按本计划用授权素材实测 |
 | 对照评测 | 工具已完成，数据未采集 | `shortify/evaluate.py`（三种策略、盲评表、按模式汇总）；说明见 `docs/evaluation.md`；仍缺授权素材与 30 条请求 |
 
 尚未覆盖的部分，与本计划一致：中文分词（标签仍是大词/二元组草稿）、重点区域构图、阶段复用。
