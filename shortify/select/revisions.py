@@ -81,6 +81,28 @@ Look at the transcript above again before giving up. Only answer
 """
 
 
+def neighbourhood(
+    segments: Sequence,
+    start: float,
+    end: float,
+) -> tuple[str, str]:
+    """The text inside ``[start, end]`` and the lines before and after it.
+
+    The revision step gets the first on round one and both on round two; the
+    evaluator uses it the same way, so the two never disagree about what the
+    model was shown.
+    """
+    inside = [s for s in segments if s.end > start and s.start < end]
+    before = [s for s in segments if s.end <= start][-3:]
+    after = [s for s in segments if s.start >= end][:3]
+    context = "\n".join(f"{s.start:.1f}s: {s.text}" for s in inside)
+    surroundings = "\n".join(
+        [f"{s.start:.1f}s: {s.text}" for s in before]
+        + [f"{s.start:.1f}s: {s.text}" for s in after]
+    )
+    return context, surroundings
+
+
 def _overlaps(start: float, end: float, candidates: Sequence[tuple[float, float]]) -> bool:
     length = end - start
     for candidate_start, candidate_end in candidates:

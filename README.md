@@ -141,6 +141,14 @@ full list with comments.
 See [docs/how-it-works.md](docs/how-it-works.md) for the reasoning behind the
 window size, the score, the vertical compositions and the subtitle fallback.
 
+## Evaluation
+
+[`shortify/evaluate.py`](shortify/evaluate.py) compares the three selection
+strategies (`local`, `topic`, `revise`) on the same transcripts and requests,
+and writes a shuffled, mode-hidden sheet for rating. It only selects, so a run
+costs model calls and seconds, not ffmpeg. See
+[docs/evaluation.md](docs/evaluation.md).
+
 ```
 shortify/
   api.py          HTTP routes, upload streaming, the static interface

@@ -286,16 +286,9 @@ class Pipeline:
     def _neighbourhood(
         transcript: Transcript, chosen: list[Window]
     ) -> tuple[str, str]:
-        start, end = chosen[0].start, chosen[-1].end
-        inside = [s for s in transcript.segments if s.end > start and s.start < end]
-        before = [s for s in transcript.segments if s.end <= start][-3:]
-        after = [s for s in transcript.segments if s.start >= end][:3]
-        context = "\n".join(f"{s.start:.1f}s: {s.text}" for s in inside)
-        neighbour_text = "\n".join(
-            [f"{s.start:.1f}s: {s.text}" for s in before]
-            + [f"{s.start:.1f}s: {s.text}" for s in after]
+        return revision_step.neighbourhood(
+            transcript.segments, chosen[0].start, chosen[-1].end
         )
-        return context, neighbour_text
 
     def _picks_without_words(
         self,
