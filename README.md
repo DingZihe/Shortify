@@ -87,12 +87,17 @@ curl -F file=@talk.mp4 -F "topic=why the guest dropped microservices" http://loc
 # poll
 curl http://localhost:8000/api/jobs/<job_id>
 
-# list, download, cancel
+# list, filter, download, cancel
 curl http://localhost:8000/api/jobs
+curl "http://localhost:8000/api/jobs?status=done"
 curl -OJ "http://localhost:8000/api/jobs/<job_id>/clips/1?download=1"
 curl -OJ http://localhost:8000/api/jobs/<job_id>/package
 curl -X DELETE http://localhost:8000/api/jobs/<job_id>
 ```
+
+`GET /api/health` reports the version, whether ffmpeg was found, and which
+speech recogniser is available — the same facts `/api/config` gives the
+interface.
 
 A job document looks like this while it runs:
 
