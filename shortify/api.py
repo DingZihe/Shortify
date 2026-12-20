@@ -26,7 +26,7 @@ from .settings import Settings
 from . import package
 from .media.tools import MediaError, resolve
 from .sources import SourceError, check_url
-from .store import JobRecord, JobStore
+from .store import TERMINAL, JobRecord, JobStore
 from .transcribe import available as transcriber
 
 ALLOWED_SUFFIXES = {
@@ -53,6 +53,19 @@ async def _cleanup_loop(settings: Settings, store: JobStore) -> None:
             raise
         except Exception:  # a failed sweep must not kill the loop
             continue
+
+
+def _safe_name(title: str, fallback: str) -> str:
+    """A download filename from a clip title, or the fallback.
+
+    Header values are Latin-1, so anything outside ASCII (a Chinese title, an
+    emoji) falls back to the clip's own file name rather than being mangled.
+    """
+    slug = "-".join(
+        part for part in "".join(ch if (ch.isascii() and ch.isalnum()) else " " for ch in title).split() if part
+    )
+    slug = slug.strip("-")[:80]
+    return f"{slug}.mp4" if slug else fallback
 
 
 def _display_name(raw: str | None) -> str:
@@ -121,7 +134,17 @@ def create_app(
 
     @app.get("/api/health")
     async def health():
-        return {"ok": True, "version": __version__}
+        try:
+            resolve(settings)
+            has_ffmpeg = True
+        except MediaError:
+            has_ffmpeg = False
+        return {
+            "ok": True,
+            "version": __version__,
+            "ffmpeg": has_ffmpeg,
+            "transcriber": transcriber(),
+        }
 
     @app.get("/api/config")
     async def config():
@@ -189,9 +212,15 @@ def create_app(
         return _public(store.get(job.id) or job, full=True)
 
     @app.get("/api/jobs")
-    async def list_jobs(limit: int = 30):
+    async def list_jobs(limit: int = 30, status: str | None = None):
         limit = max(1, min(200, limit))
-        return {"jobs": [_public(job) for job in store.list_jobs(limit=limit)]}
+        wanted = (status or "").strip().lower()
+        if wanted and wanted not in {"queued", "running"} | set(TERMINAL):
+            raise HTTPException(400, f"Unknown status: {wanted}")
+        jobs = store.list_jobs(limit=100_000 if wanted else limit)
+        if wanted:
+            jobs = [job for job in jobs if job.status == wanted][:limit]
+        return {"jobs": [_public(job) for job in jobs]}
 
     @app.get("/api/jobs/{job_id}")
     async def get_job(job_id: str):
@@ -226,11 +255,12 @@ def create_app(
         if path is None or not path.exists():
             raise HTTPException(404, "Clip file is gone")
         kind = "attachment" if download else "inline"
+        name = _safe_name(clip.title, path.name) if download else path.name
         return FileResponse(
             path,
             media_type="video/mp4",
             headers={
-                "Content-Disposition": f'{kind}; filename="{path.name}"',
+                "Content-Disposition": f'{kind}; filename="{name}"',
                 "Cache-Control": "private, max-age=3600",
             },
         )
