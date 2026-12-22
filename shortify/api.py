@@ -174,7 +174,13 @@ def create_app(
             raise HTTPException(400, "Send a file or a link.")
         if file is not None and (url or "").strip():
             raise HTTPException(400, "Send a file or a link, not both.")
-        wanted = " ".join((topic or "").split())
+        # Whitespace is collapsed, control characters dropped: the topic ends up
+        # in the job file, the log and a model prompt.
+        wanted = "".join(
+            character
+            for character in " ".join((topic or "").split())
+            if character.isprintable()
+        )
         if len(wanted) > TOPIC_MAX:
             raise HTTPException(
                 400, f"The topic is longer than {TOPIC_MAX} characters."

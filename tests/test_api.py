@@ -188,3 +188,16 @@ def test_a_finished_job_ships_a_zip(client, settings):
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         assert "clip_01.mp4" in archive.namelist()
         assert "submission.json" in archive.namelist()
+
+
+
+
+def test_control_characters_never_reach_the_topic(client):
+    topic = "  微服务" + chr(0) + "   架构" + chr(7) + " "
+    response = client.post(
+        "/api/jobs",
+        files={"file": ("clip.mp4", b"data", "video/mp4")},
+        data={"topic": topic},
+    )
+    assert response.status_code == 201
+    assert response.json()["topic"] == "微服务 架构"
