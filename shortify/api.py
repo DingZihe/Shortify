@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import threading
 from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
@@ -24,6 +25,7 @@ from . import __version__
 from .pipeline import Pipeline
 from .settings import Settings
 from . import package
+from . import trim as trimming
 from .media.tools import MediaError, resolve
 from .media.vertical import MODES as FRAMING_MODES
 from .sources import SourceError, check_url
@@ -131,6 +133,9 @@ def create_app(
     app.state.settings = settings
     app.state.store = store
     app.state.pipeline = pipeline
+    # Trims rewrite a clip's file; one at a time keeps two requests from
+    # rendering into the same file at once.
+    trim_lock = threading.Lock()
 
     # -- meta --------------------------------------------------------------
 
@@ -310,6 +315,69 @@ def create_app(
             media_type="application/x-subrip",
             headers={"Content-Disposition": f'inline; filename="{path.name}"'},
         )
+
+    @app.post("/api/jobs/{job_id}/clips/{index}/trim")
+    async def trim_clip(job_id: str, index: int, request: Request):
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Job not found")
+        if job.status != "done":
+            raise HTTPException(409, "The job is not finished yet.")
+        clip = next((item for item in job.clips if item.index == index), None)
+        if clip is None:
+            raise HTTPException(404, "Clip not found")
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(400, "Send a JSON body with start and end.") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(400, "Send a JSON body with start and end.")
+        # Range and source are checked before ffmpeg is looked for, so a bad
+        # request is a 400/409 whatever the host happens to have installed.
+        try:
+            trimming.validate(job, body.get("start"), body.get("end"), settings)
+        except trimming.TrimError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        source_file = store.file(job_id, job.source_path) if job.source_path else None
+        if source_file is None or not source_file.exists():
+            raise HTTPException(409, "The source is gone from the job folder.")
+        try:
+            tools = resolve(settings)
+        except MediaError as exc:
+            raise HTTPException(503, str(exc)) from exc
+
+        def work():
+            with trim_lock:
+                current = store.get(job_id)
+                target = next(
+                    (item for item in (current.clips if current else []) if item.index == index),
+                    None,
+                )
+                if current is None or target is None:
+                    raise HTTPException(404, "Clip not found")
+                return trimming.trim(
+                    current,
+                    store,
+                    target,
+                    start=body.get("start"),
+                    end=body.get("end"),
+                    title=str(body.get("title") or ""),
+                    settings=settings,
+                    tools=tools,
+                )
+
+        try:
+            updated = await asyncio.to_thread(work)
+        except trimming.TrimError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        except trimming.SourceMissing as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except MediaError as exc:
+            raise HTTPException(502, f"could not render the clip: {str(exc)[:300]}") from exc
+        return {
+            "clip": asdict(updated),
+            "job": _public(store.get(job_id), full=True),
+        }
 
     @app.get("/api/jobs/{job_id}/package")
     async def get_package(job_id: str):

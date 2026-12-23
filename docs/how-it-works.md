@@ -169,6 +169,24 @@ segmenter is approximate and the package says so. A cover that cannot be taken
 (no ffmpeg, an undecodable clip) costs the cover and not the package — the same
 rule as captions.
 
+## Trimming a clip
+
+`POST /api/jobs/{id}/clips/{index}/trim` takes `start`, `end` (source seconds)
+and an optional `title`, and re-renders that one clip. The source is still in
+the job folder right after a render, so there is no reason to re-run the job:
+the range is cut again, framed with the job's framing, captioned from
+`transcript.json` and written back over the clip's own file.
+
+Validation happens before ffmpeg is looked for, so a bad range is a 400 and a
+missing source a 409 on any host. The range must be inside the source, at least
+a second long and no longer than the configured maximum. Trims are serialised
+(one at a time), since each rewrites a file in place.
+
+The honest limitation: Shortify stores no render plan — scene layouts, punch-ins
+and per-scene framing are not kept — so a trimmed clip is framed the way the job
+was, not the way the old clip was. That is why the transcript and the job's
+framing choice are kept.
+
 ## Rendering
 
 Three ways to fill a vertical frame, all ending in `yuv420p` with the audio
@@ -205,6 +223,7 @@ data/jobs/<id>/
   clip_01.mp4     a finished clip
   clip_01.srt     its captions
   clip_01.txt     what is said in it
+  transcript.json the transcript, kept for re-timing an edit
 ```
 
 `job.json` is written through a temporary file and `os.replace`, so a reader
