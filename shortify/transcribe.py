@@ -15,6 +15,7 @@ Both are imported lazily so that neither is a dependency of the package.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -113,3 +114,59 @@ def transcribe(path: Path | str, *, model: str = "") -> Transcript | None:
             raise TranscribeError(f"{name}: no speech found")
         return result
     return None
+
+
+# --- the transcript as a file in the job folder ---------------------------
+
+TRANSCRIPT_FILE = "transcript.json"
+
+
+def save(path: Path | str, transcript: Transcript) -> Path:
+    """Write the transcript next to the job so a later edit can re-time it."""
+    path = Path(path)
+    payload = {
+        "language": transcript.language,
+        "backend": transcript.backend,
+        "segments": [
+            {"start": segment.start, "end": segment.end, "text": segment.text}
+            for segment in transcript.segments
+        ],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
+
+
+def load(path: Path | str) -> Transcript | None:
+    """Read a saved transcript, or None when the file is missing or unusable.
+
+    Everything in it is treated as data from disk: numbers are coerced to
+    floats, text to strings, and a malformed entry is skipped rather than
+    allowed to crash a caller.
+    """
+    path = Path(path)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    segments: list[Segment] = []
+    for item in payload.get("segments") or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            start = float(item.get("start"))
+            end = float(item.get("end"))
+        except (TypeError, ValueError):
+            continue
+        text = " ".join(str(item.get("text") or "").split())
+        if text and end > start:
+            segments.append(Segment(start=round(start, 3), end=round(end, 3), text=text))
+    if not segments:
+        return None
+    segments.sort(key=lambda segment: segment.start)
+    return Transcript(
+        segments=tuple(segments),
+        language=str(payload.get("language") or ""),
+        backend=str(payload.get("backend") or ""),
+    )

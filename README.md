@@ -96,6 +96,9 @@ curl "http://localhost:8000/api/jobs?status=done"
 curl -OJ "http://localhost:8000/api/jobs/<job_id>/clips/1?download=1"
 curl -OJ http://localhost:8000/api/jobs/<job_id>/package
 curl -X DELETE http://localhost:8000/api/jobs/<job_id>
+
+# move a clip's boundaries, re-rendering only that clip
+curl -X POST http://localhost:8000/api/jobs/<job_id>/clips/1/trim -H "Content-Type: application/json" -d '{"start": 12.5, "end": 38.0}' 
 ```
 
 `GET /api/health` reports the version, whether ffmpeg was found, and which
@@ -204,6 +207,10 @@ shortify/
 - The submission package is material, not publishing: nothing is posted, and
   the description and tags are a first draft meant to be edited. Chinese tags
   are bigrams and phrases, not segmented words.
+- Trimming re-renders one clip from the source, so it works only while the
+  source is still in the job folder (until housekeeping removes the job). The
+  new clip is framed like the job's framing, not like the old clip's per-scene
+  decisions.
 
 ## Test
 
