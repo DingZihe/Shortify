@@ -116,6 +116,8 @@ async function submit(event) {
 
   const url = $("#url").value.trim();
   const topic = $("#topic").value.trim();
+  const clips = $("#clips").value;
+  const framing = $("#mode").value;
   if (!state.file && !url) {
     showError("Choose a file or paste a link first.");
     return;
@@ -136,16 +138,22 @@ async function submit(event) {
       const form = new FormData();
       form.append("file", state.file, state.file.name);
       if (topic) form.append("topic", topic);
+      if (clips) form.append("clips", clips);
+      if (framing) form.append("mode", framing);
       job = await api("/api/jobs", { method: "POST", body: form });
     } else {
       const form = new FormData();
       form.append("url", url);
       if (topic) form.append("topic", topic);
+      if (clips) form.append("clips", clips);
+      if (framing) form.append("mode", framing);
       job = await api("/api/jobs", { method: "POST", body: form });
     }
     chooseFile(null);
     $("#url").value = "";
     $("#topic").value = "";
+    $("#clips").value = "";
+    $("#mode").value = "";
     refresh([job, ...state.jobs.filter((item) => item.id !== job.id)]);
     schedulePoll();
   } catch (error) {

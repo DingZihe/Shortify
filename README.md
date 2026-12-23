@@ -84,6 +84,9 @@ curl -F url=https://www.youtube.com/watch?v=… http://localhost:8000/api/jobs
 # ask for a specific topic
 curl -F file=@talk.mp4 -F "topic=why the guest dropped microservices" http://localhost:8000/api/jobs
 
+# choose the clip count and the framing for this job
+curl -F file=@talk.mp4 -F clips=3 -F mode=crop http://localhost:8000/api/jobs
+
 # poll
 curl http://localhost:8000/api/jobs/<job_id>
 
@@ -109,6 +112,8 @@ A job document looks like this while it runs:
   "progress": 0.62,
   "info": { "duration": 612.4, "width": 1920, "height": 1080, "has_audio": true },
   "topic": "why the guest dropped microservices",
+  "clips_limit": 3,
+  "render_mode": "crop",
   "clips": [
     { "index": 1, "filename": "clip_01.mp4", "title": "The one thing nobody tells you",
       "start": 128.4, "end": 171.9, "score": 78.5, "subtitles": "clip_01.srt",

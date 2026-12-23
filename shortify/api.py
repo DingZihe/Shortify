@@ -25,6 +25,7 @@ from .pipeline import Pipeline
 from .settings import Settings
 from . import package
 from .media.tools import MediaError, resolve
+from .media.vertical import MODES as FRAMING_MODES
 from .sources import SourceError, check_url
 from .store import TERMINAL, JobRecord, JobStore
 from .transcribe import available as transcriber
@@ -35,6 +36,7 @@ ALLOWED_SUFFIXES = {
 }
 CHUNK = 1 << 20
 TOPIC_MAX = 300
+CLIPS_MAX = 20
 
 
 def _prune(settings: Settings, store: JobStore) -> list[str]:
@@ -158,6 +160,8 @@ def create_app(
             "transcriber": transcriber(),
             "link_downloads": True,
             "topic_max_length": TOPIC_MAX,
+            "clips_max": CLIPS_MAX,
+            "framing_modes": list(FRAMING_MODES),
             "job_retention_hours": settings.job_retention_hours,
             "storage_max_mb": settings.storage_max_mb,
         }
@@ -169,6 +173,8 @@ def create_app(
         file: UploadFile | None = File(default=None),
         url: str | None = Form(default=None),
         topic: str | None = Form(default=None),
+        clips: int | None = Form(default=None),
+        mode: str | None = Form(default=None),
     ):
         if file is None and not (url or "").strip():
             raise HTTPException(400, "Send a file or a link.")
@@ -185,6 +191,13 @@ def create_app(
             raise HTTPException(
                 400, f"The topic is longer than {TOPIC_MAX} characters."
             )
+        if clips is not None and not 1 <= clips <= CLIPS_MAX:
+            raise HTTPException(400, f"clips must be between 1 and {CLIPS_MAX}.")
+        framing = (mode or "").strip().lower()
+        if framing and framing not in FRAMING_MODES:
+            raise HTTPException(
+                400, "mode must be one of: " + ", ".join(FRAMING_MODES)
+            )
 
         if file is not None:
             name = _display_name(file.filename)
@@ -195,7 +208,12 @@ def create_app(
                     "Unsupported file type. Send one of: "
                     + ", ".join(sorted(ALLOWED_SUFFIXES)),
                 )
-            job = store.create(source=name, topic=wanted)
+            job = store.create(
+                source=name,
+                topic=wanted,
+                clips_limit=clips or 0,
+                render_mode=framing,
+            )
             destination = store.dir(job.id) / f"source{suffix}"
             try:
                 written = await _save_upload(file, destination, settings.max_upload_mb)
@@ -211,7 +229,12 @@ def create_app(
                 link = await asyncio.to_thread(check_url, str(url))
             except SourceError as exc:
                 raise HTTPException(400, str(exc)) from exc
-            job = store.create(source_url=link, topic=wanted)
+            job = store.create(
+                source_url=link,
+                topic=wanted,
+                clips_limit=clips or 0,
+                render_mode=framing,
+            )
             store.note(job.id, "queued from a link")
 
         app.state.executor.submit(work, job.id)

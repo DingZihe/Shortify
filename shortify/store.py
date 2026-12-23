@@ -68,6 +68,9 @@ class JobRecord:
 
     source: str = ""
     topic: str = ""
+    # Per-job overrides, empty/0 means "use the server default":
+    clips_limit: int = 0
+    render_mode: str = ""
     source_path: str = ""
     source_url: str = ""
     info: dict = field(default_factory=dict)
@@ -124,8 +127,23 @@ class JobStore:
         )
         os.replace(temporary, target)
 
-    def create(self, *, source: str = "", source_url: str = "", topic: str = "") -> JobRecord:
-        job = JobRecord(id=uuid.uuid4().hex, source=source, source_url=source_url, topic=topic)
+    def create(
+        self,
+        *,
+        source: str = "",
+        source_url: str = "",
+        topic: str = "",
+        clips_limit: int = 0,
+        render_mode: str = "",
+    ) -> JobRecord:
+        job = JobRecord(
+            id=uuid.uuid4().hex,
+            source=source,
+            source_url=source_url,
+            topic=topic,
+            clips_limit=clips_limit,
+            render_mode=render_mode,
+        )
         with self._lock:
             self.dir(job.id).mkdir(parents=True, exist_ok=True)
             self._write(job)
