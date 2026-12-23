@@ -26,7 +26,8 @@ from .select.windows import build_windows
 from .settings import Settings
 from .sources import download
 from .store import ClipRecord, JobRecord, JobStore
-from .transcribe import TranscribeError, Transcript, transcribe
+from .transcribe import TRANSCRIPT_FILE, TranscribeError, Transcript, transcribe
+from . import transcribe as transcribe_file
 
 # How much of the bar each phase owns.
 PROBE_END = 0.06
@@ -125,6 +126,7 @@ class Pipeline:
         if result is None:
             self.store.note(job_id, "no speech recogniser installed: ranking the audio instead")
             return None
+        transcribe_file.save(self.store.dir(job_id) / TRANSCRIPT_FILE, result)
         self.store.note(
             job_id,
             f"transcribed {len(result.segments)} segment(s) with {result.backend}",

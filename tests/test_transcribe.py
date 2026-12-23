@@ -92,3 +92,55 @@ def test_silence_is_a_transcribe_error(monkeypatch, tmp_path):
     _fake_faster(monkeypatch, [])
     with pytest.raises(module.TranscribeError):
         module.transcribe(tmp_path / "e.mp4")
+
+
+def test_a_transcript_round_trips_through_a_file(tmp_path):
+    from shortify.select.types import Segment
+
+    transcript = module.Transcript(
+        segments=(Segment(0.0, 2.5, "first"), Segment(3.0, 5.0, "second")),
+        language="zh",
+        backend="fake",
+    )
+    path = module.save(tmp_path / "transcript.json", transcript)
+    assert module.load(path) == transcript
+
+
+def test_a_broken_transcript_file_reads_as_none(tmp_path):
+    path = tmp_path / "transcript.json"
+    assert module.load(path) is None
+    path.write_text("not json", encoding="utf-8")
+    assert module.load(path) is None
+    path.write_text('{"segments": [{"start": "x", "end": 2, "text": "a"}, {"start": 1, "end": 0, "text": "b"}]}', encoding="utf-8")
+    assert module.load(path) is None
+    path.write_text('{"segments": [{"start": 1, "end": 0, "text": "b"}, {"start": 0, "end": 1, "text": " ok  "}]}', encoding="utf-8")
+    loaded = module.load(path)
+    assert [segment.text for segment in loaded.segments] == ["ok"]
+
+
+def test_the_pipeline_keeps_the_transcript_in_the_job_folder(monkeypatch, tmp_path):
+    from pathlib import Path
+    import shortify.pipeline as pipeline_module
+    from shortify.media.probe import MediaInfo
+    from shortify.select.types import Segment
+    from shortify.settings import Settings
+    from shortify.store import JobStore
+
+    settings = Settings(data_dir=tmp_path)
+    settings.ensure_dirs()
+    store = JobStore(settings.jobs_dir)
+    job = store.create(source="talk.mp4")
+    store.update(job.id, status="running")
+    pipeline = pipeline_module.Pipeline(settings, store)
+    monkeypatch.setattr(
+        pipeline_module,
+        "transcribe",
+        lambda source, model="": module.Transcript(
+            segments=(Segment(0.0, 2.0, "hello"),), backend="fake"
+        ),
+    )
+    info = MediaInfo(duration=10.0, width=640, height=360, fps=25.0, audio_codec="aac")
+    result = pipeline._transcribe(job.id, Path("source.mp4"), info)
+    assert result is not None
+    assert (store.dir(job.id) / module.TRANSCRIPT_FILE).exists()
+    assert module.load(store.dir(job.id) / module.TRANSCRIPT_FILE).segments[0].text == "hello"
