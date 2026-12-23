@@ -83,12 +83,15 @@ class Pipeline:
             + ("" if info.has_audio else ", no audio"),
         )
 
+        clips_limit, render_mode = self._limits(job)
         transcript = self._transcribe(job_id, source, info)
-        picks = self._select(job_id, job.topic, source, info, transcript, tools)
+        picks = self._select(
+            job_id, job.topic, source, info, transcript, tools, clips=clips_limit
+        )
         if not picks:
             raise RuntimeError("No usable moment was found in this video.")
 
-        clips = self._render(job_id, source, picks, transcript, tools)
+        clips = self._render(job_id, source, picks, transcript, tools, mode=render_mode)
         self.store.update(job_id, clips=clips, status="done", stage="finished", progress=1.0)
         self.store.note(job_id, f"{len(clips)} clip(s) ready")
 
@@ -129,6 +132,12 @@ class Pipeline:
         self.store.update(job_id, stage="selecting", progress=TRANSCRIBE_END)
         return result
 
+    def _limits(self, job: JobRecord) -> tuple[int, str]:
+        """The job's own choices, falling back to the server's defaults."""
+        clips = job.clips_limit or self.settings.clips_per_job
+        mode = job.render_mode or self.settings.render_mode
+        return clips, mode
+
     def _select(
         self,
         job_id: str,
@@ -137,8 +146,10 @@ class Pipeline:
         info: MediaInfo,
         transcript: Transcript | None,
         tools,
+        clips: int = 0,
     ) -> list[Pick]:
         settings = self.settings
+        limit = clips or settings.clips_per_job
         self.store.update(job_id, stage="selecting", progress=TRANSCRIBE_END + 0.01)
         window_seconds = min(settings.clip_max_seconds, max(settings.clip_min_seconds, 30.0))
 
@@ -159,14 +170,14 @@ class Pipeline:
                     )
             chosen = pick(
                 windows,
-                limit=settings.clips_per_job,
+                limit=limit,
                 min_seconds=settings.clip_min_seconds,
                 max_seconds=settings.clip_max_seconds,
                 total=info.duration,
             )
             revised = None
             if topic and settings.llm_enabled:
-                revised = self._revise(job_id, topic, chosen, transcript, info)
+                revised = self._revise(job_id, topic, chosen, transcript, info, limit)
             if revised:
                 picks = revised
             else:
@@ -177,7 +188,9 @@ class Pipeline:
                     job_id,
                     "a topic needs a transcript: enable transcription to match it",
                 )
-            picks = self._picks_without_words(job_id, source, info, window_seconds, tools)
+            picks = self._picks_without_words(
+                job_id, source, info, window_seconds, tools, clips=limit
+            )
 
         self.store.note(
             job_id,
@@ -236,6 +249,7 @@ class Pipeline:
         chosen: list[Window],
         transcript: Transcript,
         info: MediaInfo,
+        limit: int = 0,
     ) -> list[Pick] | None:
         """Let the model move the boundaries around the topic, or give a reason."""
         settings = self.settings
@@ -262,7 +276,7 @@ class Pipeline:
 
         self.store.note(job_id, f"model proposed {len(revisions)} clip(s) for the topic")
         picks = []
-        for revision in revisions[: settings.clips_per_job]:
+        for revision in revisions[: limit or settings.clips_per_job]:
             score = max(
                 (
                     window.score
@@ -297,6 +311,7 @@ class Pipeline:
         info: MediaInfo,
         clip_seconds: float,
         tools,
+        clips: int = 0,
     ) -> list[Pick]:
         windows: list[Window] = []
         if info.has_audio:
@@ -305,7 +320,7 @@ class Pipeline:
                 extract_audio(source, wav, tools)
                 windows = windows_from_audio(
                     wav,
-                    count=self.settings.clips_per_job,
+                    count=clips or self.settings.clips_per_job,
                     clip_seconds=clip_seconds,
                     total=info.duration,
                 )
@@ -315,7 +330,7 @@ class Pipeline:
                 wav.unlink(missing_ok=True)
 
         if not windows:
-            windows = self._even_spread(info.duration, clip_seconds)
+            windows = self._even_spread(info.duration, clip_seconds, clips)
 
         return [
             Pick(
@@ -328,8 +343,11 @@ class Pipeline:
             for w in windows
         ]
 
-    def _even_spread(self, total: float, clip_seconds: float) -> list[Window]:
-        count = min(self.settings.clips_per_job, max(1, int(total // max(1.0, clip_seconds))))
+    def _even_spread(
+        self, total: float, clip_seconds: float, clips: int = 0
+    ) -> list[Window]:
+        wanted = clips or self.settings.clips_per_job
+        count = min(wanted, max(1, int(total // max(1.0, clip_seconds))))
         step = total / count
         windows: list[Window] = []
         for slot in range(count):
@@ -346,6 +364,7 @@ class Pipeline:
         picks: list[Pick],
         transcript: Transcript | None,
         tools,
+        mode: str = "",
     ) -> list[ClipRecord]:
         directory = self.store.dir(job_id)
         self.store.update(job_id, stage="rendering", progress=RENDER_START)
@@ -365,7 +384,7 @@ class Pipeline:
                     temporary,
                     rendered,
                     tools,
-                    mode=self.settings.render_mode,
+                    mode=mode or self.settings.render_mode,
                     width=self.settings.width,
                     height=self.settings.height,
                 )
