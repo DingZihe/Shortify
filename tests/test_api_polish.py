@@ -101,3 +101,10 @@ def test_the_job_list_can_be_filtered_by_status(client):
 
 def test_an_unknown_status_is_refused(client):
     assert client.get("/api/jobs", params={"status": "sleeping"}).status_code == 400
+
+
+def test_a_clip_url_carrying_a_cache_buster_is_still_served(client):
+    job_id = _done_job(client)
+    response = client.get(f"/api/jobs/{job_id}/clips/1?v=1.0-3.5")
+    assert response.status_code == 200
+    assert response.content == b"fake video"

@@ -404,6 +404,44 @@ button {
   color: var(--muted);
 }
 
+.trim { margin-top: 2px; }
+
+.trim summary {
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.trim-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.trim-row input {
+  width: 64px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.trim-row input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.trim-sep { color: var(--muted); font-size: 11px; }
+
+.trim-apply { padding: 4px 10px; font-size: 11px; }
+
 .clip a { color: var(--accent); text-decoration: none; }
 .clip a:hover { text-decoration: underline; }
 

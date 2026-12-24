@@ -181,7 +181,9 @@ function clipCard(job, clip, existing) {
     video.playsInline = true;
     wrapper.prepend(video);
   }
-  const source = `/api/jobs/${job.id}/clips/${clip.index}`;
+  // The span is part of the URL: when a clip is trimmed the browser has to
+  // fetch it again instead of playing the copy it cached.
+  const source = `/api/jobs/${job.id}/clips/${clip.index}?v=${clip.start}-${clip.end}`;
   if (video.dataset.src !== source) {
     video.dataset.src = source;
     video.src = source;
@@ -211,8 +213,56 @@ function clipCard(job, clip, existing) {
     link = element("a");
     meta.append(link);
   }
-  link.href = `${source}?download=1`;
+  link.href = `/api/jobs/${job.id}/clips/${clip.index}?download=1`;
   link.textContent = "download";
+
+  let trim = $(".trim", wrapper);
+  if (!trim) {
+    trim = element("details", "trim");
+    const summary = element("summary");
+    summary.textContent = "trim";
+    const row = element("div", "trim-row");
+    const start = element("input", "trim-start");
+    start.type = "number";
+    start.step = "0.1";
+    start.min = "0";
+    start.setAttribute("aria-label", "Start in the source, seconds");
+    const arrow = element("span", "trim-sep");
+    arrow.textContent = "→";
+    const end = element("input", "trim-end");
+    end.type = "number";
+    end.step = "0.1";
+    end.min = "0";
+    end.setAttribute("aria-label", "End in the source, seconds");
+    const apply = element("button", "quiet trim-apply");
+    apply.type = "button";
+    apply.textContent = "apply";
+    row.append(start, arrow, end, apply);
+    trim.append(summary, row);
+    wrapper.append(trim);
+    apply.addEventListener("click", async () => {
+      apply.disabled = true;
+      try {
+        const result = await api(`/api/jobs/${job.id}/clips/${clip.index}/trim`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ start: Number(start.value), end: Number(end.value) }),
+        });
+        showError("");
+        refresh(state.jobs.map((item) => (item.id === job.id ? result.job : item)));
+      } catch (error) {
+        showError(error.message);
+      } finally {
+        apply.disabled = false;
+      }
+    });
+  }
+  // Only rewritten when the field is not being edited, so a poll never pulls
+  // the numbers out from under someone typing them.
+  const startInput = $(".trim-start", trim);
+  const endInput = $(".trim-end", trim);
+  if (document.activeElement !== startInput) startInput.value = String(clip.start);
+  if (document.activeElement !== endInput) endInput.value = String(clip.end);
 
   return wrapper;
 }
