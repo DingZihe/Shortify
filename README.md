@@ -105,6 +105,9 @@ curl -X POST http://localhost:8000/api/jobs/<job_id>/clips/1/trim -H "Content-Ty
 speech recogniser is available — the same facts `/api/config` gives the
 interface.
 
+In the page, each finished clip has a **trim** control: set a new start and end
+(source seconds) and only that clip is rendered again, then reloaded in place.
+
 A job document looks like this while it runs:
 
 ```json
