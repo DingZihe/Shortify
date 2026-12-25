@@ -26,6 +26,7 @@ from .pipeline import Pipeline
 from .settings import Settings
 from . import package
 from . import trim as trimming
+from .media.cover import grab as grab_cover
 from .media.tools import MediaError, resolve
 from .media.vertical import MODES as FRAMING_MODES
 from .sources import SourceError, check_url
@@ -297,6 +298,35 @@ def create_app(
                 "Content-Disposition": f'{kind}; filename="{name}"',
                 "Cache-Control": "private, max-age=3600",
             },
+        )
+
+    @app.get("/api/jobs/{job_id}/clips/{index}/cover")
+    async def get_cover(job_id: str, index: int):
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Job not found")
+        clip = next((item for item in job.clips if item.index == index), None)
+        if clip is None:
+            raise HTTPException(404, "Clip not found")
+        media = store.file(job_id, clip.filename)
+        if media is None or not media.exists():
+            raise HTTPException(404, "Clip file is gone")
+        cover = store.dir(job_id) / f"cover_{index:02d}.jpg"
+        # Reused while it is newer than the clip; a trimmed clip has a newer
+        # clip file, so its cover is taken again.
+        if not cover.exists() or cover.stat().st_mtime < media.stat().st_mtime:
+            try:
+                tools = resolve(settings)
+            except MediaError as exc:
+                raise HTTPException(503, str(exc)) from exc
+            try:
+                await asyncio.to_thread(grab_cover, media, cover, tools, duration=clip.duration)
+            except (MediaError, FileNotFoundError, OSError) as exc:
+                raise HTTPException(502, f"could not take a cover: {str(exc)[:200]}") from exc
+        return FileResponse(
+            cover,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=3600"},
         )
 
     @app.get("/api/jobs/{job_id}/clips/{index}/subtitles")

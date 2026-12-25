@@ -187,6 +187,7 @@ function clipCard(job, clip, existing) {
   if (video.dataset.src !== source) {
     video.dataset.src = source;
     video.src = source;
+    video.poster = `/api/jobs/${job.id}/clips/${clip.index}/cover?v=${clip.start}-${clip.end}`;
   }
 
   let title = $(".clip-title", wrapper);

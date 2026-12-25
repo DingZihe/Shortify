@@ -94,6 +94,7 @@ curl http://localhost:8000/api/jobs/<job_id>
 curl http://localhost:8000/api/jobs
 curl "http://localhost:8000/api/jobs?status=done"
 curl -OJ "http://localhost:8000/api/jobs/<job_id>/clips/1?download=1"
+curl -o cover.jpg http://localhost:8000/api/jobs/<job_id>/clips/1/cover
 curl -OJ http://localhost:8000/api/jobs/<job_id>/package
 curl -X DELETE http://localhost:8000/api/jobs/<job_id>
 
