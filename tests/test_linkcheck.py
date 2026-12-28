@@ -92,6 +92,8 @@ def test_the_describe_lines_name_the_part_and_the_audio():
 
 def test_without_ytdlp_the_error_names_the_extra(monkeypatch):
     monkeypatch.setitem(sys.modules, "yt_dlp", None)
+    # The URL check resolves a host over DNS: keep this test offline.
+    monkeypatch.setattr(linkcheck, "check_url", lambda url: url)
     with pytest.raises(SourceError) as error:
         check("https://www.bilibili.com/video/BV1xx411c7mD")
     assert "shortify[download]" in str(error.value)
