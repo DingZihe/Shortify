@@ -99,7 +99,10 @@ curl -OJ http://localhost:8000/api/jobs/<job_id>/package
 curl -X DELETE http://localhost:8000/api/jobs/<job_id>
 
 # move a clip's boundaries, re-rendering only that clip
-curl -X POST http://localhost:8000/api/jobs/<job_id>/clips/1/trim -H "Content-Type: application/json" -d '{"start": 12.5, "end": 38.0}' 
+curl -X POST http://localhost:8000/api/jobs/<job_id>/clips/1/trim -H "Content-Type: application/json" -d '{"start": 12.5, "end": 38.0}'
+
+# drop a clip you do not want; its files go with it
+curl -X DELETE http://localhost:8000/api/jobs/<job_id>/clips/2
 ```
 
 `GET /api/health` reports the version, whether ffmpeg was found, and which

@@ -24,6 +24,7 @@ from starlette.background import BackgroundTask
 from . import __version__
 from .pipeline import Pipeline
 from .settings import Settings
+from . import clips as clip_files
 from . import package
 from . import trim as trimming
 from .media.cover import grab as grab_cover
@@ -299,6 +300,31 @@ def create_app(
                 "Cache-Control": "private, max-age=3600",
             },
         )
+
+    @app.delete("/api/jobs/{job_id}/clips/{index}")
+    async def remove_clip(job_id: str, index: int):
+        job = store.get(job_id)
+        if job is None:
+            raise HTTPException(404, "Job not found")
+        if job.status != "done":
+            raise HTTPException(409, "The job is not finished yet.")
+        if not any(item.index == index for item in job.clips):
+            raise HTTPException(404, "Clip not found")
+
+        def work():
+            # Same lock as a trim: both rewrite what the clip consists of.
+            with trim_lock:
+                current = store.get(job_id)
+                target = next(
+                    (item for item in (current.clips if current else []) if item.index == index),
+                    None,
+                )
+                if current is None or target is None:
+                    raise HTTPException(404, "Clip not found")
+                return clip_files.remove(current, store, target)
+
+        updated = await asyncio.to_thread(work)
+        return {"job": _public(updated, full=True)}
 
     @app.get("/api/jobs/{job_id}/clips/{index}/cover")
     async def get_cover(job_id: str, index: int):
