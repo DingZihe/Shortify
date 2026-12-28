@@ -442,6 +442,8 @@ button {
 
 .trim-apply { padding: 4px 10px; font-size: 11px; }
 
+.clip-remove { padding: 2px 8px; font-size: 10px; }
+
 .clip a { color: var(--accent); text-decoration: none; }
 .clip a:hover { text-decoration: underline; }
 

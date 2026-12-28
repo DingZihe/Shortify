@@ -217,6 +217,29 @@ function clipCard(job, clip, existing) {
   link.href = `/api/jobs/${job.id}/clips/${clip.index}?download=1`;
   link.textContent = "download";
 
+  let drop = $(".clip-remove", meta);
+  if (!drop) {
+    drop = element("button", "quiet clip-remove");
+    drop.type = "button";
+    drop.textContent = "remove";
+    meta.append(drop);
+    drop.addEventListener("click", async () => {
+      if (!window.confirm("Remove this clip?")) return;
+      drop.disabled = true;
+      try {
+        const result = await api(`/api/jobs/${job.id}/clips/${clip.index}`, {
+          method: "DELETE",
+        });
+        showError("");
+        refresh(state.jobs.map((item) => (item.id === job.id ? result.job : item)));
+      } catch (error) {
+        showError(error.message);
+      } finally {
+        drop.disabled = false;
+      }
+    });
+  }
+
   let trim = $(".trim", wrapper);
   if (!trim) {
     trim = element("details", "trim");
