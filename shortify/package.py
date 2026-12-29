@@ -104,6 +104,7 @@ def build(
     destination.parent.mkdir(parents=True, exist_ok=True)
     entries: list[dict] = []
 
+    directory = store.dir(job.id)
     with tempfile.TemporaryDirectory(prefix="shortify-cover-") as scratch:
         covers = Path(scratch)
         with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -132,8 +133,15 @@ def build(
                 if tools is None:
                     cover = None
                 else:
+                    # The page's cover endpoint leaves a cover next to the clip.
+                    # Reuse it when it is newer than the clip, rather than
+                    # decoding the clip again for a frame that already exists.
+                    cached = directory / f"cover_{clip.index:02d}.jpg"
                     try:
-                        grab(media, cover, tools, duration=clip.duration)
+                        if cached.exists() and cached.stat().st_mtime >= media.stat().st_mtime:
+                            cover = cached
+                        else:
+                            grab(media, cover, tools, duration=clip.duration)
                     except (MediaError, FileNotFoundError, OSError):
                         cover = None
                 if cover is not None:
