@@ -113,3 +113,20 @@ def test_a_real_clip_gets_a_cover(tmp_path):
         assert "cover_01.jpg" in archive.namelist()
         assert archive.getinfo("cover_01.jpg").file_size > 0
     assert Path(target).exists()
+
+
+def test_a_cover_already_in_the_job_folder_is_reused(tmp_path):
+    store = JobStore(tmp_path / "jobs")
+    job = store.create(source="talk.mp4")
+    directory = store.dir(job.id)
+    (directory / "clip_01.mp4").write_bytes(b"fake video")
+    (directory / "cover_01.jpg").write_bytes(b"jpeg from the page")
+    store.update(job.id, status="done", clips=[_clip(subtitles="", transcript="")])
+
+    target = build(
+        store.get(job.id), store, Tools(ffmpeg="definitely-not-ffmpeg"), tmp_path / "out.zip"
+    )
+    with zipfile.ZipFile(target) as archive:
+        assert archive.read("cover_01.jpg") == b"jpeg from the page"
+        payload = json.loads(archive.read("submission.json"))
+    assert payload["clips"][0]["cover"] == "cover_01.jpg"
