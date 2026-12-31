@@ -154,6 +154,8 @@ full list with comments.
 | Variable | Default | What it does |
 |---|---|---|
 | `SHORTIFY_DATA_DIR` | `data` | Where the job folders live |
+| `SHORTIFY_HOST` / `SHORTIFY_PORT` | `127.0.0.1` / `8000` | Where the server listens |
+| `SHORTIFY_LOG_LEVEL` | `info` | uvicorn log level |
 | `SHORTIFY_WORKERS` | `1` | Jobs rendered at the same time |
 | `SHORTIFY_MAX_UPLOAD_MB` | `2048` | Upload and download ceiling |
 | `SHORTIFY_CLIPS_PER_JOB` | `5` | Most clips one video may return |
